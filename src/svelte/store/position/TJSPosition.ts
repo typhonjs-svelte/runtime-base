@@ -240,6 +240,10 @@ class TJSPosition implements TJSPosition.WritableExt
     * Returns a duplicate of a given position instance copying any options and validators. The position parent is not
     * copied, and a new one must be set manually via the {@link TJSPosition.parent} setter.
     *
+    * Note: When duplicating a position instance some features and data require a render / element attached to the DOM.
+    * For instance if the position instance being duplicated does not have `calculateTransform` enabled, but this is
+    * enabled in duplication transform data is not available until an element is attached to the DOM.
+    *
     * @param position - A position instance.
     *
     * @param [options] - Unique new options to set.
@@ -250,9 +254,13 @@ class TJSPosition implements TJSPosition.WritableExt
    {
       if (!(position instanceof TJSPosition)) { throw new TypeError(`'position' is not an instance of TJSPosition.`); }
 
-      const newPosition = new TJSPosition(options);
+      const newOptions = Object.assign({}, position.#options, options);
 
-      newPosition.#options = Object.assign({}, position.#options, options);
+      // Remove any new validator options as current validators are copied.
+      delete newOptions.validator;
+
+      const newPosition = new TJSPosition(newOptions);
+
       newPosition.#validators.add(...position.#validators);
 
       newPosition.set(position.#data);
