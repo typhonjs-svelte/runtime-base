@@ -66,9 +66,8 @@ export class AnimationScheduler
     */
    static #addAnimation(position: TJSPosition, initial: object, destination: object, duration: number, el: Element,
     cancelable: boolean, delay: number, ease: EasingFunction, interpolate: InterpolateFunction<number> = lerp,
-     transformOrigin: TransformAPI.TransformOrigin,
-      transformOriginInitial: TransformAPI.TransformOrigin, cleanup: AnimationCleanupFunction):
-       AnimationControl | null
+     transformOrigin: TransformAPI.Origin, transformOriginInitial: TransformAPI.Origin,
+      cleanup: AnimationCleanupFunction): AnimationControl | null
    {
       // Set initial data for transform values that are often null by default.
       TJSPositionDataUtil.setNumericDefaults(initial);
@@ -201,7 +200,7 @@ export class AnimationScheduler
       transformOrigin = TJSTransforms.isTransformOrigin(transformOrigin) ? transformOrigin : void 0;
 
       // Given a valid transform origin store the initial transform origin to be restored.
-      const transformOriginInitial: TransformAPI.TransformOrigin | null | undefined = transformOrigin !== void 0 ?
+      const transformOriginInitial: TransformAPI.Origin | null | undefined = transformOrigin !== void 0 ?
        this.#data.transformOrigin : void 0;
 
       // Set initial data if the key / data is defined and the end position is not equal to current data.
@@ -304,7 +303,7 @@ export class AnimationScheduler
       transformOrigin = TJSTransforms.isTransformOrigin(transformOrigin) ? transformOrigin : void 0;
 
       // Given a valid transform origin store the initial transform origin to be restored.
-      const transformOriginInitial: TransformAPI.TransformOrigin | null | undefined = transformOrigin !== void 0 ?
+      const transformOriginInitial: TransformAPI.Origin | null | undefined = transformOrigin !== void 0 ?
        this.#data.transformOrigin : void 0;
 
       // Set initial data if the key / data is defined and the end position is not equal to current data.
@@ -407,7 +406,7 @@ export class AnimationScheduler
       transformOrigin = TJSTransforms.isTransformOrigin(transformOrigin) ? transformOrigin : void 0;
 
       // Given a valid transform origin store the initial transform origin to be restored.
-      const transformOriginInitial: TransformAPI.TransformOrigin | null | undefined = transformOrigin !== void 0 ?
+      const transformOriginInitial: TransformAPI.Origin | null | undefined = transformOrigin !== void 0 ?
        this.#data.transformOrigin : void 0;
 
       // Set initial data if the key / data is defined and the end position is not equal to current data.
