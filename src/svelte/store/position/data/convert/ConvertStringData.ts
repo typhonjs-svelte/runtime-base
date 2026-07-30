@@ -189,7 +189,7 @@ export class ConvertStringData
     * @returns Adjustment successful.
     */
    static #applyResultsValue(key: AnimationAPI.AnimationKey, current: number,
-                             data: Data.TJSPositionDataRelative, results: StringMatch): boolean
+    data: Data.TJSPositionDataRelative, results: StringMatch): boolean
    {
       if (!results.operation)
       {
