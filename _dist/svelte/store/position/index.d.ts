@@ -210,7 +210,7 @@ declare namespace TransformAPI {
   /**
    * The supported transform origin strings.
    */
-  type TransformOrigin =
+  type Origin =
     | 'top left'
     | 'top center'
     | 'top right'
@@ -224,8 +224,8 @@ declare namespace TransformAPI {
    * Provides a custom writable for the `transformOrigin` store adding a read only property `values` that contains a
    * list of all transform origin values.
    */
-  interface TransformOriginWritable extends Writable<TransformOrigin> {
-    get values(): Readonly<TransformOrigin[]>;
+  interface OriginWritable extends Writable<Origin> {
+    get values(): Readonly<Origin[]>;
   }
 }
 
@@ -249,7 +249,7 @@ declare namespace Data {
     rotateZ: number | null;
     scale: number | null;
     top: number | null;
-    transformOrigin: TransformAPI.TransformOrigin | null;
+    transformOrigin: TransformAPI.Origin | null;
     translateX: number | null;
     translateY: number | null;
     translateZ: number | null;
@@ -339,7 +339,7 @@ declare namespace Data {
       rotateZ?: number | null;
       scale?: number | null;
       top?: number | null;
-      transformOrigin?: TransformAPI.TransformOrigin | null;
+      transformOrigin?: TransformAPI.Origin | null;
       translateX?: number | null;
       translateY?: number | null;
       translateZ?: number | null;
@@ -571,11 +571,11 @@ declare namespace AnimationAPI {
     /**
      * The index of the {@link TJSPosition.PositionGroup} being processed.
      */
-    index?: number;
+    index: number;
     /**
      * The actual TJSPosition instance being processed.
      */
-    position?: object;
+    position: TJSPosition;
     /**
      * Any associated positionable entry / object.
      */
@@ -593,7 +593,7 @@ declare namespace AnimationAPI {
      * @returns The unique position data target to animate for this position / positionable instance.  When null or
      *          undefined is returned the current position / positionable is removed from the animation.
      */
-    (options?: GroupCallbackOptions): Data.TJSPositionDataRelative | null | undefined;
+    (options: GroupCallbackOptions): Data.TJSPositionDataRelative | null | undefined;
   }
   /**
    * Defines a callback to process each {@link TJSPosition} / {@link TJSPosition.Positionable} instance allowing
@@ -607,7 +607,7 @@ declare namespace AnimationAPI {
      * @returns The unique tween options to set for this position / positionable instance. When null or undefined is
      *          returned the current position / positionable is removed from the animation.
      */
-    (options?: GroupCallbackOptions): TweenOptions | null | undefined;
+    (options: GroupCallbackOptions): TweenOptions | null | undefined;
   }
   /**
    * The `quickTo` callback function returned from {@link AnimationGroupAPI.quickTo}. Extends `QuickToCallback`
@@ -639,7 +639,7 @@ declare namespace AnimationAPI {
      * @returns The unique quick tween options to set for this position / positionable instance. When null or
      *          undefined is returned the current position / positionable is removed from the animation.
      */
-    (options?: GroupCallbackOptions): QuickTweenOptions | null | undefined;
+    (options: GroupCallbackOptions): QuickTweenOptions | null | undefined;
   }
   /**
    * Defines the quick tweening options.
@@ -710,7 +710,7 @@ declare namespace AnimationAPI {
      * A transform origin to apply for the animation. The initial transform origin is reset when the animation
      * finishes.
      */
-    transformOrigin?: TransformAPI.TransformOrigin;
+    transformOrigin?: TransformAPI.Origin;
   };
   /**
    * The `quickTo` callback function returned from {@link AnimationAPI.quickTo}.
@@ -1532,7 +1532,7 @@ interface Stores {
   /**
    * Derived store for `transformOrigin` updates.
    */
-  transformOrigin: TransformAPI.TransformOriginWritable;
+  transformOrigin: TransformAPI.OriginWritable;
   /**
    * Derived store for `translateX` updates.
    */
@@ -1561,13 +1561,18 @@ interface Stores {
    */
   element: Readable<HTMLElement | undefined>;
   /**
-   * Readable store for when the height is intrinsic; `auto` or `inherit`.
+   * Readable store for when the height is variable / intrinsic or extrinsic; `auto` or `inherit`.
    */
-  intrinsicHeight: Readable<boolean>;
+  hasVariableHeight: Readable<boolean>;
   /**
-   * Readable store for when the width is intrinsic; `auto` or `inherit`.
+   * Readable store indicating when `width` or `height` is `auto` or `inherit` indicating that this position
+   * instance is a good candidate for the {@link #runtime/svelte/action/dom/observer!resizeObserver} action.
    */
-  intrinsicWidth: Readable<boolean>;
+  hasVariableSize: Readable<boolean>;
+  /**
+   * Readable store for when the width is variable / intrinsic or extrinsic; `auto` or `inherit`.
+   */
+  hasVariableWidth: Readable<boolean>;
   /**
    * Readable store for `contentHeight`.
    */
@@ -1576,19 +1581,6 @@ interface Stores {
    * Readable store for `contentWidth`.
    */
   resizeContentWidth: Readable<number | undefined>;
-  /**
-   * Readable store indicating when `width` or `height` is `auto` or `inherit` indicating that this position
-   * instance is a good candidate for the {@link #runtime/svelte/action/dom/observer!resizeObserver} action.
-   */
-  resizeObservable: Readable<boolean>;
-  /**
-   * Readable store indicating when `height` is `auto` or `inherit`.
-   */
-  resizeObservableHeight: Readable<boolean>;
-  /**
-   * Readable store indicating when `width` is `auto` or `inherit`.
-   */
-  resizeObservableWidth: Readable<boolean>;
   /**
    * Readable store for `offsetHeight`.
    */
@@ -1732,7 +1724,7 @@ declare class TJSPosition implements TJSPosition.WritableExt {
    *
    * @returns The supported transform origin strings.
    */
-  static get transformOrigins(): Readonly<TransformAPI.TransformOrigin[]>;
+  static get transformOrigins(): Readonly<TransformAPI.Origin[]>;
   /**
    * Convenience to copy from source to target of two TJSPositionData like objects. If a target is not supplied a new
    * {@link TJSPositionData} instance is created.
@@ -1747,6 +1739,10 @@ declare class TJSPosition implements TJSPosition.WritableExt {
   /**
    * Returns a duplicate of a given position instance copying any options and validators. The position parent is not
    * copied, and a new one must be set manually via the {@link TJSPosition.parent} setter.
+   *
+   * Note: When duplicating a position instance some features and data require a render / element attached to the DOM.
+   * For instance if the position instance being duplicated does not have `calculateTransform` enabled, but this is
+   * enabled in duplication transform data is not available until an element is attached to the DOM.
    *
    * @param position - A position instance.
    *
@@ -1799,23 +1795,24 @@ declare class TJSPosition implements TJSPosition.WritableExt {
    */
   get elementUpdated(): Promise<number> | undefined;
   /**
+   * Returns `true` when the height is variable / intrinsic or extrinsic; `auto` or `inherit`.
+   */
+  get hasVariableHeight(): boolean;
+  /**
+   * Returns `true` when `width` or `height` is `auto` or `inherit` indicating that this position
+   * instance is a good candidate for the {@link #runtime/svelte/action/dom/observer!resizeObserver} action.
+   */
+  get hasVariableSize(): boolean;
+  /**
+   * Returns `true` when the width is variable / intrinsic or extrinsic; `auto` or `inherit`.
+   */
+  get hasVariableWidth(): boolean;
+  /**
    * Returns the associated {@link TJSPosition.PositionParent} instance.
    *
    * @returns The current position parent instance.
    */
   get parent(): TJSPosition.PositionParent | undefined;
-  /**
-   * Returns the resize observable state which is `true` whenever `width` or `height` is `auto` or `inherit`.
-   */
-  get resizeObservable(): boolean;
-  /**
-   * Returns the resize observable state which is `true` whenever `height` is `auto` or `inherit`.
-   */
-  get resizeObservableHeight(): boolean;
-  /**
-   * Returns the resize observable state which is `true` whenever `width` is `auto` or `inherit`.
-   */
-  get resizeObservableWidth(): boolean;
   /**
    * Returns the state API.
    *
@@ -1903,7 +1900,7 @@ declare class TJSPosition implements TJSPosition.WritableExt {
   /**
    * @returns transformOrigin
    */
-  get transformOrigin(): TransformAPI.TransformOrigin | null;
+  get transformOrigin(): TransformAPI.Origin | null;
   /**
    * @returns translateX
    */
@@ -1975,7 +1972,7 @@ declare class TJSPosition implements TJSPosition.WritableExt {
   /**
    * @param transformOrigin -
    */
-  set transformOrigin(transformOrigin: TransformAPI.TransformOrigin);
+  set transformOrigin(transformOrigin: TransformAPI.Origin);
   /**
    * @param translateX -
    */
@@ -2045,7 +2042,7 @@ declare class TJSPosition implements TJSPosition.WritableExt {
    *
    * @returns This TJSPosition instance.
    */
-  set(position?: Data.TJSPositionDataRelative, options?: TJSPosition.Options.Set): this;
+  set(position?: Data.TJSPositionDataRelative | Data.TJSPositionData, options?: TJSPosition.Options.Set): this;
   /**
    * @param handler - Callback function that is invoked on update / changes. Receives a readonly copy of the
    *        TJSPositionData.

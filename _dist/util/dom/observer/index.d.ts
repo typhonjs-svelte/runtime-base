@@ -72,6 +72,16 @@ declare class ResizeObserverManager {
    */
   clear(): void;
   /**
+   * Returns whether the given element and / or target is currently being monitored for resize observeration.
+   *
+   * @param {HTMLElement} el - Element to check.
+   *
+   * @param {import('./types').ResizeObserverData.ResizeTarget} [target] - A specific target to check.
+   *
+   * @returns {boolean} Is this element and / or target being monitored.
+   */
+  has(el: HTMLElement, target?: ResizeObserverData.ResizeTarget): boolean;
+  /**
    * Removes all {@link ResizeObserverData.ResizeTarget} instances for the given element from monitoring when just an
    * element is provided otherwise removes a specific target from the monitoring map. If no more targets remain then
    * the element is removed from monitoring.

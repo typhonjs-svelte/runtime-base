@@ -632,9 +632,13 @@ class AnimationManager {
             // Remove this animation instance if current animating time exceeds duration.
             if (data.current >= data.duration) {
                 // Prepare final update with end position data.
-                for (let dataCntr = data.keys.length; --dataCntr >= 0;) {
-                    const key = data.keys[dataCntr];
-                    data.newData[key] = data.destination[key];
+                if (data.destination) {
+                    for (let dataCntr = data.keys.length; --dataCntr >= 0;) {
+                        const key = data.keys[dataCntr];
+                        if (data.destination[key]) {
+                            data.newData[key] = data.destination[key];
+                        }
+                    }
                 }
                 data.position.set(data.newData, AnimationManager.#tjsPositionSetOptions);
                 AnimationManager.#activeList.splice(cntr, 1);
@@ -643,9 +647,11 @@ class AnimationManager {
             }
             // Apply easing to create an eased time.
             const easedTime = data.ease(data.current / data.duration);
-            for (let dataCntr = data.keys.length; --dataCntr >= 0;) {
-                const key = data.keys[dataCntr];
-                data.newData[key] = data.interpolate(data.initial[key], data.destination[key], easedTime);
+            if (data.initial && data.destination) {
+                for (let dataCntr = data.keys.length; --dataCntr >= 0;) {
+                    const key = data.keys[dataCntr];
+                    data.newData[key] = data.interpolate(data.initial[key], data.destination[key], easedTime);
+                }
             }
             data.position.set(data.newData, AnimationManager.#tjsPositionSetOptions);
         }
@@ -716,13 +722,20 @@ class AnimationManager {
             data.control = void 0;
             data.destination = void 0;
             data.el = void 0;
-            data.ease = void 0;
-            data.initial = void 0;
-            data.interpolate = void 0;
-            data.keys = void 0;
-            data.newData = void 0;
-            data.position = void 0;
             data.resolve = void 0;
+            // `data` is going out of scope. Remove retained data that must be defined otherwise.
+            // @ts-expect-error   
+            data.ease = void 0;
+            // @ts-expect-error   
+            data.initial = void 0;
+            // @ts-expect-error   
+            data.interpolate = void 0;
+            // @ts-expect-error   
+            data.keys = void 0;
+            // @ts-expect-error   
+            data.newData = void 0;
+            // @ts-expect-error   
+            data.position = void 0;
         }
     }
     /**
@@ -937,6 +950,11 @@ class TJSPositionDataUtil {
     static getAnimationKey(key) {
         return this.#animateKeyAliases.get(key) ?? key;
     }
+    // static getAnimationKey(key: AnimationAPI.AnimationKey): keyof Data.TJSPositionData | undefined
+    // {
+    //    return this.#animateKeyAliases.get(key) ??
+    //     key in TJSPositionDataUtil.#numericDefaults ? key as keyof Data.TJSPositionData : void 0;
+    // }
     /**
      * Queries an object by the given key or otherwise returns any numeric default.
      *
@@ -1388,7 +1406,7 @@ class TJSTransforms {
         return this.#transformOrigins;
     }
     /**
-     * Returns whether the given string is a {@link TransformAPI.TransformOrigin}.
+     * Returns whether the given string is a {@link TransformAPI.Origin}.
      *
      * @param origin - A potential transform origin string.
      *
@@ -2512,7 +2530,7 @@ class AnimationAPIImpl {
                 const key = keysArray[cntr];
                 // Must use actual key from any aliases.
                 const animKey = TJSPositionDataUtil.getAnimationKey(key);
-                if (data[animKey] !== void 0) {
+                if (data[animKey] !== void 0 && typeof data[animKey] === 'number') {
                     initial[key] = data[animKey];
                 }
             }
@@ -2520,7 +2538,8 @@ class AnimationAPIImpl {
             if (isObject(args[0])) {
                 const objData = args[0];
                 for (const key in objData) {
-                    if (destination[key] !== void 0) {
+                    if (TJSPositionDataUtil.isAnimationKey(key) && destination[key] !== void 0 &&
+                        (typeof objData[key] === 'number' || objData[key] === void 0)) {
                         destination[key] = objData[key];
                     }
                 }
@@ -2871,7 +2890,9 @@ class AnimationGroupAPIImpl {
         const animationControls = new Set();
         /**
          */
-        const cleanupFn = (data) => animationControls.delete(data.control);
+        const cleanupFn = (data) => {
+            return data.control ? animationControls.delete(data.control) : true;
+        };
         let index = -1;
         /**
          */
@@ -2880,6 +2901,7 @@ class AnimationGroupAPIImpl {
         const hasOptionCallback = typeof options === 'function';
         const hasCallback = hasDataCallback || hasOptionCallback;
         if (hasCallback) {
+            // @ts-expect-error - `position` is absolutely filled below, but reuse this object by instantiating early.
             callbackOptions = { index, position: void 0, entry: void 0 };
         }
         let actualFromData = fromData;
@@ -2893,12 +2915,12 @@ class AnimationGroupAPIImpl {
                     console.warn(`AnimationGroupAPI.from warning: No TJSPosition instance found at index: ${index}.`);
                     continue;
                 }
-                if (hasCallback) {
+                if (hasCallback && callbackOptions) {
                     callbackOptions.index = index;
                     callbackOptions.position = actualPosition;
                     callbackOptions.entry = actualPosition !== entry ? entry : void 0;
                 }
-                if (hasDataCallback && typeof fromData === 'function') {
+                if (hasDataCallback && callbackOptions && typeof fromData === 'function') {
                     actualFromData = fromData(callbackOptions);
                     // Returned data from callback is null / undefined, so skip this position instance.
                     if (actualFromData === null || actualFromData === void 0) {
@@ -2908,7 +2930,7 @@ class AnimationGroupAPIImpl {
                         throw new TypeError(`AnimationGroupAPI.from error: 'fromData' callback function iteration(${index}) failed to return an object.`);
                     }
                 }
-                if (hasOptionCallback && typeof options === 'function') {
+                if (hasOptionCallback && callbackOptions && typeof options === 'function') {
                     actualOptions = options(callbackOptions);
                     // Returned data from callback is null / undefined, so skip this position instance.
                     if (actualOptions === null || actualOptions === void 0) {
@@ -2930,13 +2952,13 @@ class AnimationGroupAPIImpl {
                 console.warn(`AnimationGroupAPI.from warning: No TJSPosition instance found.`);
                 return AnimationGroupControl.voidControl;
             }
-            if (hasCallback) {
+            if (hasCallback && callbackOptions) {
                 callbackOptions.index = 0;
                 callbackOptions.position = actualPosition;
                 callbackOptions.entry = actualPosition !== positionGroup ? positionGroup :
                     void 0;
             }
-            if (hasDataCallback && typeof fromData === 'function') {
+            if (hasDataCallback && callbackOptions && typeof fromData === 'function') {
                 actualFromData = fromData(callbackOptions);
                 // Returned data from callback is null / undefined, so skip this position instance.
                 if (actualFromData === null || actualFromData === void 0) {
@@ -2946,7 +2968,7 @@ class AnimationGroupAPIImpl {
                     throw new TypeError(`AnimationGroupAPI.from error: 'fromData' callback function failed to return an object.`);
                 }
             }
-            if (hasOptionCallback && typeof options === 'function') {
+            if (hasOptionCallback && callbackOptions && typeof options === 'function') {
                 actualOptions = options(callbackOptions);
                 // Returned data from callback is null / undefined, so skip this position instance.
                 if (actualOptions === null || actualOptions === void 0) {
@@ -2992,7 +3014,9 @@ class AnimationGroupAPIImpl {
         const animationControls = new Set();
         /**
          */
-        const cleanupFn = (data) => animationControls.delete(data.control);
+        const cleanupFn = (data) => {
+            return data.control ? animationControls.delete(data.control) : true;
+        };
         let index = -1;
         /**
          */
@@ -3002,6 +3026,7 @@ class AnimationGroupAPIImpl {
         const hasOptionCallback = typeof options === 'function';
         const hasCallback = hasFromCallback || hasToCallback || hasOptionCallback;
         if (hasCallback) {
+            // @ts-expect-error - `position` is absolutely filled below, but reuse this object by instantiating early.
             callbackOptions = { index, position: void 0, entry: void 0 };
         }
         let actualFromData = fromData;
@@ -3016,12 +3041,12 @@ class AnimationGroupAPIImpl {
                     console.warn(`AnimationGroupAPI.fromTo warning: No TJSPosition instance found at index: ${index}.`);
                     continue;
                 }
-                if (hasCallback) {
+                if (hasCallback && callbackOptions) {
                     callbackOptions.index = index;
                     callbackOptions.position = actualPosition;
                     callbackOptions.entry = actualPosition !== entry ? entry : void 0;
                 }
-                if (hasFromCallback && typeof fromData === 'function') {
+                if (hasFromCallback && callbackOptions && typeof fromData === 'function') {
                     actualFromData = fromData(callbackOptions);
                     // Returned data from callback is null / undefined, so skip this position instance.
                     if (actualFromData === null || actualFromData === void 0) {
@@ -3031,7 +3056,7 @@ class AnimationGroupAPIImpl {
                         throw new TypeError(`AnimationGroupAPI.fromTo error: 'fromData' callback function iteration(${index}) failed to return an object.`);
                     }
                 }
-                if (hasToCallback && typeof toData === 'function') {
+                if (hasToCallback && callbackOptions && typeof toData === 'function') {
                     actualToData = toData(callbackOptions);
                     // Returned data from callback is null / undefined, so skip this position instance.
                     if (actualToData === null || actualToData === void 0) {
@@ -3041,7 +3066,7 @@ class AnimationGroupAPIImpl {
                         throw new TypeError(`AnimationGroupAPI.fromTo error: 'toData' callback function iteration(${index}) failed to return an object.`);
                     }
                 }
-                if (hasOptionCallback && typeof options === 'function') {
+                if (hasOptionCallback && callbackOptions && typeof options === 'function') {
                     actualOptions = options(callbackOptions);
                     // Returned data from callback is null / undefined, so skip this position instance.
                     if (actualOptions === null || actualOptions === void 0) {
@@ -3063,13 +3088,13 @@ class AnimationGroupAPIImpl {
                 console.warn(`AnimationGroupAPI.fromTo warning: No TJSPosition instance found.`);
                 return AnimationGroupControl.voidControl;
             }
-            if (hasCallback) {
+            if (hasCallback && callbackOptions) {
                 callbackOptions.index = 0;
                 callbackOptions.position = actualPosition;
                 callbackOptions.entry = actualPosition !== positionGroup ? positionGroup :
                     void 0;
             }
-            if (hasFromCallback && typeof fromData === 'function') {
+            if (hasFromCallback && callbackOptions && typeof fromData === 'function') {
                 actualFromData = fromData(callbackOptions);
                 // Returned data from callback is null / undefined, so skip this position instance.
                 if (actualFromData === null || actualFromData === void 0) {
@@ -3079,7 +3104,7 @@ class AnimationGroupAPIImpl {
                     throw new TypeError(`AnimationGroupAPI.fromTo error: 'fromData' callback function failed to return an object.`);
                 }
             }
-            if (hasToCallback && typeof toData === 'function') {
+            if (hasToCallback && callbackOptions && typeof toData === 'function') {
                 actualToData = toData(callbackOptions);
                 // Returned data from callback is null / undefined, so skip this position instance.
                 if (actualToData === null || actualToData === void 0) {
@@ -3089,7 +3114,7 @@ class AnimationGroupAPIImpl {
                     throw new TypeError(`AnimationGroupAPI.fromTo error: 'toData' callback function failed to return an object.`);
                 }
             }
-            if (hasOptionCallback && typeof options === 'function') {
+            if (hasOptionCallback && callbackOptions && typeof options === 'function') {
                 actualOptions = options(callbackOptions);
                 // Returned data from callback is null / undefined, so skip this position instance.
                 if (actualOptions === null || actualOptions === void 0) {
@@ -3131,7 +3156,9 @@ class AnimationGroupAPIImpl {
         const animationControls = new Set();
         /**
          */
-        const cleanupFn = (data) => animationControls.delete(data.control);
+        const cleanupFn = (data) => {
+            return data.control ? animationControls.delete(data.control) : true;
+        };
         let index = -1;
         /**
          */
@@ -3140,6 +3167,7 @@ class AnimationGroupAPIImpl {
         const hasOptionCallback = typeof options === 'function';
         const hasCallback = hasDataCallback || hasOptionCallback;
         if (hasCallback) {
+            // @ts-expect-error - `position` is absolutely filled below, but reuse this object by instantiating early.
             callbackOptions = { index, position: void 0, entry: void 0 };
         }
         let actualToData = toData;
@@ -3153,12 +3181,12 @@ class AnimationGroupAPIImpl {
                     console.warn(`AnimationGroupAPI.to warning: No TJSPosition instance found at index: ${index}.`);
                     continue;
                 }
-                if (hasCallback) {
+                if (hasCallback && callbackOptions) {
                     callbackOptions.index = index;
                     callbackOptions.position = actualPosition;
                     callbackOptions.entry = actualPosition !== entry ? entry : void 0;
                 }
-                if (hasDataCallback && typeof toData === 'function') {
+                if (hasDataCallback && callbackOptions && typeof toData === 'function') {
                     actualToData = toData(callbackOptions);
                     // Returned data from callback is null / undefined, so skip this position instance.
                     if (actualToData === null || actualToData === void 0) {
@@ -3168,7 +3196,7 @@ class AnimationGroupAPIImpl {
                         throw new TypeError(`AnimationGroupAPI.to error: 'toData' callback function iteration(${index}) failed to return an object.`);
                     }
                 }
-                if (hasOptionCallback && typeof options === 'function') {
+                if (hasOptionCallback && callbackOptions && typeof options === 'function') {
                     actualOptions = options(callbackOptions);
                     // Returned data from callback is null / undefined, so skip this position instance.
                     if (actualOptions === null || actualOptions === void 0) {
@@ -3190,13 +3218,13 @@ class AnimationGroupAPIImpl {
                 console.warn(`AnimationGroupAPI.to warning: No TJSPosition instance found.`);
                 return AnimationGroupControl.voidControl;
             }
-            if (hasCallback) {
+            if (hasCallback && callbackOptions) {
                 callbackOptions.index = 0;
                 callbackOptions.position = actualPosition;
                 callbackOptions.entry = actualPosition !== positionGroup ? positionGroup :
                     void 0;
             }
-            if (hasDataCallback && typeof toData === 'function') {
+            if (hasDataCallback && callbackOptions && typeof toData === 'function') {
                 actualToData = toData(callbackOptions);
                 // Returned data from callback is null / undefined, so skip this position instance.
                 if (actualToData === null || actualToData === void 0) {
@@ -3206,7 +3234,7 @@ class AnimationGroupAPIImpl {
                     throw new TypeError(`AnimationGroupAPI.to error: 'toData' callback function failed to return an object.`);
                 }
             }
-            if (hasOptionCallback && typeof options === 'function') {
+            if (hasOptionCallback && callbackOptions && typeof options === 'function') {
                 actualOptions = options(callbackOptions);
                 // Returned data from callback is null / undefined, so skip this position instance.
                 if (actualOptions === null || actualOptions === void 0) {
@@ -3247,6 +3275,7 @@ class AnimationGroupAPIImpl {
         const quickToCallbacks = [];
         let index = -1;
         const hasOptionCallback = typeof options === 'function';
+        // @ts-expect-error - `position` is absolutely filled below, but reuse this object by instantiating early.
         const callbackOptions = { index, position: void 0, entry: void 0 };
         let actualOptions = isObject(options) && typeof options !== 'function' ? options :
             void 0;
@@ -3261,7 +3290,7 @@ class AnimationGroupAPIImpl {
                 callbackOptions.index = index;
                 callbackOptions.position = actualPosition;
                 callbackOptions.entry = actualPosition !== entry ? entry : void 0;
-                if (hasOptionCallback && typeof options === 'function') {
+                if (hasOptionCallback && callbackOptions && typeof options === 'function') {
                     actualOptions = options(callbackOptions);
                     // Returned data from callback is null / undefined, so skip this position instance.
                     if (actualOptions === null || actualOptions === void 0) {
@@ -4245,8 +4274,6 @@ class UpdateElementData {
     options;
     queued;
     storeDimension;
-    storeIntrinsicHeight;
-    storeIntrinsicWidth;
     storeTransform;
     styleCache;
     subscribers;
@@ -4283,19 +4310,6 @@ class UpdateElementData {
         this.storeDimension = writable(this.dimensionData);
         /**
          */
-        this.storeIntrinsicHeight = writable(false);
-        /**
-         */
-        this.storeIntrinsicWidth = writable(false);
-        /**
-         * When there are subscribers set option to calculate transform updates; set to false when no subscribers.
-         */
-        this.storeTransform = writable(this.transformData, () => {
-            this.options.transformSubscribed = true;
-            return () => this.options.transformSubscribed = false;
-        });
-        /**
-         */
         this.subscribers = subscribers;
         /**
          */
@@ -4305,6 +4319,13 @@ class UpdateElementData {
          * subscribers to the store or calculateTransform options is true.
          */
         this.transformData = new TJSTransformData();
+        /**
+         * When there are subscribers set option to calculate transform updates; set to false when no subscribers.
+         */
+        this.storeTransform = writable(this.transformData, () => {
+            this.options.transformSubscribed = true;
+            return () => this.options.transformSubscribed = false;
+        });
     }
 }
 
@@ -4428,12 +4449,6 @@ class UpdateElementManager {
         }
         // Update dimension data and intrinsic state if width / height has changed.
         if (changeSet.width || changeSet.height) {
-            if (typeof updateData.dimensionData.height !== typeof data.height) {
-                updateData.storeIntrinsicHeight.set(typeof data.height === 'string');
-            }
-            if (typeof updateData.dimensionData.width !== typeof data.width) {
-                updateData.storeIntrinsicWidth.set(typeof data.width === 'string');
-            }
             updateData.dimensionData.width = data.width;
             updateData.dimensionData.height = data.height;
             updateData.storeDimension.set(updateData.dimensionData);
@@ -4576,9 +4591,9 @@ class TJSPositionStyleCache {
             resizeContentHeight: propertyStore(storeResizeObserved, 'contentHeight'),
             resizeContentWidth: propertyStore(storeResizeObserved, 'contentWidth'),
             resizeObserved: storeResizeObserved,
-            resizeObservable: writable(false),
-            resizeObservableHeight: writable(false),
-            resizeObservableWidth: writable(false),
+            hasVariableSize: writable(false),
+            hasVariableHeight: writable(false),
+            hasVariableWidth: writable(false),
             resizeOffsetHeight: propertyStore(storeResizeObserved, 'offsetHeight'),
             resizeOffsetWidth: propertyStore(storeResizeObserved, 'offsetWidth')
         };
@@ -4717,17 +4732,17 @@ class TJSPosition {
      * Tracks the current state if this position instance is a candidate for resize observation by the `resizeObserver`
      * action. This is `true` when `width` or `height` is `auto` or `inherit`.
      */
-    #resizeObservable = false;
+    #hasVariableSize = false;
     /**
      * Tracks the current state if this position instance is a candidate for resize observation by the `resizeObserver`
      * action. This is `true` when `height` is `auto` or `inherit`.
      */
-    #resizeObservableHeight = false;
+    #hasVariableHeight = false;
     /**
      * Tracks the current state if this position instance is a candidate for resize observation by the `resizeObserver`
      * action. This is `true` when `width` is `auto` or `inherit`.
      */
-    #resizeObservableWidth = false;
+    #hasVariableWidth = false;
     /**
      */
     #stores;
@@ -4761,7 +4776,10 @@ class TJSPosition {
     /**
      * @returns Public Animation Group API.
      */
-    static get Animate() { return AnimationGroupAPIImpl; }
+    static get Animate() {
+        // @ts-expect-error - static class implementation of interface.
+        return AnimationGroupAPIImpl;
+    }
     /**
      * @returns TJSPositionData constructor.
      */
@@ -4811,6 +4829,10 @@ class TJSPosition {
      * Returns a duplicate of a given position instance copying any options and validators. The position parent is not
      * copied, and a new one must be set manually via the {@link TJSPosition.parent} setter.
      *
+     * Note: When duplicating a position instance some features and data require a render / element attached to the DOM.
+     * For instance if the position instance being duplicated does not have `calculateTransform` enabled, but this is
+     * enabled in duplication transform data is not available until an element is attached to the DOM.
+     *
      * @param position - A position instance.
      *
      * @param [options] - Unique new options to set.
@@ -4821,8 +4843,10 @@ class TJSPosition {
         if (!(position instanceof _a)) {
             throw new TypeError(`'position' is not an instance of TJSPosition.`);
         }
-        const newPosition = new _a(options);
-        newPosition.#options = Object.assign({}, position.#options, options);
+        const newOptions = Object.assign({}, position.#options, options);
+        // Remove any new validator options as current validators are copied.
+        delete newOptions.validator;
+        const newPosition = new _a(newOptions);
         newPosition.#validators.add(...position.#validators);
         newPosition.set(position.#data);
         return newPosition;
@@ -4875,13 +4899,11 @@ class TJSPosition {
             // Readable stores based on updates or from resize observer changes.
             dimension: { subscribe: updateData.storeDimension.subscribe },
             element: { subscribe: this.#styleCache.stores.element.subscribe },
-            intrinsicHeight: { subscribe: updateData.storeIntrinsicHeight.subscribe },
-            intrinsicWidth: { subscribe: updateData.storeIntrinsicWidth.subscribe },
+            hasVariableSize: { subscribe: this.#styleCache.stores.hasVariableSize.subscribe },
+            hasVariableHeight: { subscribe: this.#styleCache.stores.hasVariableHeight.subscribe },
+            hasVariableWidth: { subscribe: this.#styleCache.stores.hasVariableWidth.subscribe },
             resizeContentHeight: { subscribe: this.#styleCache.stores.resizeContentHeight.subscribe },
             resizeContentWidth: { subscribe: this.#styleCache.stores.resizeContentWidth.subscribe },
-            resizeObservable: { subscribe: this.#styleCache.stores.resizeObservable.subscribe },
-            resizeObservableHeight: { subscribe: this.#styleCache.stores.resizeObservableHeight.subscribe },
-            resizeObservableWidth: { subscribe: this.#styleCache.stores.resizeObservableWidth.subscribe },
             resizeOffsetHeight: { subscribe: this.#styleCache.stores.resizeOffsetHeight.subscribe },
             resizeOffsetWidth: { subscribe: this.#styleCache.stores.resizeOffsetWidth.subscribe },
             transform: { subscribe: updateData.storeTransform.subscribe },
@@ -4972,23 +4994,24 @@ class TJSPosition {
         return this.#updateElementPromise;
     }
     /**
+     * Returns `true` when the height is variable / intrinsic or extrinsic; `auto` or `inherit`.
+     */
+    get hasVariableHeight() { return this.#hasVariableHeight; }
+    /**
+     * Returns `true` when `width` or `height` is `auto` or `inherit` indicating that this position
+     * instance is a good candidate for the {@link #runtime/svelte/action/dom/observer!resizeObserver} action.
+     */
+    get hasVariableSize() { return this.#hasVariableSize; }
+    /**
+     * Returns `true` when the width is variable / intrinsic or extrinsic; `auto` or `inherit`.
+     */
+    get hasVariableWidth() { return this.#hasVariableWidth; }
+    /**
      * Returns the associated {@link TJSPosition.PositionParent} instance.
      *
      * @returns The current position parent instance.
      */
     get parent() { return this.#parent; }
-    /**
-     * Returns the resize observable state which is `true` whenever `width` or `height` is `auto` or `inherit`.
-     */
-    get resizeObservable() { return this.#resizeObservable; }
-    /**
-     * Returns the resize observable state which is `true` whenever `height` is `auto` or `inherit`.
-     */
-    get resizeObservableHeight() { return this.#resizeObservableHeight; }
-    /**
-     * Returns the resize observable state which is `true` whenever `width` is `auto` or `inherit`.
-     */
-    get resizeObservableWidth() { return this.#resizeObservableWidth; }
     /**
      * Returns the state API.
      *
@@ -5356,11 +5379,12 @@ class TJSPosition {
             }
             // Converts any string position data to numeric inputs.
             ConvertStringData.process(position, this.#data, el);
-            position = this.#updatePosition(position, parent, el, styleCache);
+            const result = this.#updatePosition(position, parent, el, styleCache);
             // Check if a validator cancelled the update.
-            if (position === null) {
+            if (result === null) {
                 return this;
             }
+            position = result;
         }
         if (isFinite(position.left)) {
             position.left = Math.round(position.left);
@@ -5460,36 +5484,36 @@ class TJSPosition {
                 changeSet.zIndex = true;
             }
         }
-        const widthIsObservable = position.width === 'auto' || position.width === 'inherit';
-        if (isFiniteOrNull(position.width) || widthIsObservable) {
+        const isWidthVariable = position.width === 'auto' || position.width === 'inherit';
+        if (isFiniteOrNull(position.width) || isWidthVariable) {
             position.width = typeof position.width === 'number' ? Math.round(position.width) : position.width;
             if (data.width !== position.width) {
                 data.width = position.width;
                 changeSet.width = true;
             }
         }
-        const heightIsObservable = position.height === 'auto' || position.height === 'inherit';
-        if (isFiniteOrNull(position.height) || heightIsObservable) {
+        const isHeightVariable = position.height === 'auto' || position.height === 'inherit';
+        if (isFiniteOrNull(position.height) || isHeightVariable) {
             position.height = typeof position.height === 'number' ? Math.round(position.height) : position.height;
             if (data.height !== position.height) {
                 data.height = position.height;
                 changeSet.height = true;
             }
         }
-        // Potentially update the `resizeObservable` store when the state of `width` or `height` changes between
+        // Potentially update the `hasVariableSize` store when the state of `width` or `height` changes between
         // `auto` / `inherit` to a number or null.
-        const resizeObservable = widthIsObservable || heightIsObservable;
-        if (this.#resizeObservable !== resizeObservable) {
-            this.#resizeObservable = resizeObservable;
-            this.#styleCache.stores.resizeObservable.set(resizeObservable);
+        const hasVariableSize = isWidthVariable || isHeightVariable;
+        if (this.#hasVariableSize !== hasVariableSize) {
+            this.#hasVariableSize = hasVariableSize;
+            this.#styleCache.stores.hasVariableSize.set(hasVariableSize);
         }
-        if (this.#resizeObservableHeight !== heightIsObservable) {
-            this.#resizeObservableHeight = heightIsObservable;
-            this.#styleCache.stores.resizeObservableHeight.set(heightIsObservable);
+        if (this.#hasVariableHeight !== isHeightVariable) {
+            this.#hasVariableHeight = isHeightVariable;
+            this.#styleCache.stores.hasVariableHeight.set(isHeightVariable);
         }
-        if (this.#resizeObservableWidth !== widthIsObservable) {
-            this.#resizeObservableWidth = widthIsObservable;
-            this.#styleCache.stores.resizeObservableWidth.set(widthIsObservable);
+        if (this.#hasVariableWidth !== isWidthVariable) {
+            this.#hasVariableWidth = isWidthVariable;
+            this.#styleCache.stores.hasVariableWidth.set(isWidthVariable);
         }
         if (el) {
             const defaultData = this.#state.getDefault();
@@ -5752,8 +5776,8 @@ class CQPositionValidate {
      * Unsubscriber when subscribed to backing SvelteSet.
      */
     #unsubscribe = [];
-    #resizeObservableHeight = false;
-    #resizeObservableWidth = false;
+    #hasVariableHeight = false;
+    #hasVariableWidth = false;
     #updateStateBound;
     /**
      * @param [position] - Associated TJSPosition instance.
@@ -5791,8 +5815,8 @@ class CQPositionValidate {
         if (position instanceof TJSPosition) {
             this.#position = new WeakRef(position);
             if (this.#subscribers.length) {
-                this.#unsubscribe.push(position.stores.resizeObservableHeight.subscribe(this.#updateStateBound));
-                this.#unsubscribe.push(position.stores.resizeObservableWidth.subscribe(this.#updateStateBound));
+                this.#unsubscribe.push(position.stores.hasVariableHeight.subscribe(this.#updateStateBound));
+                this.#unsubscribe.push(position.stores.hasVariableWidth.subscribe(this.#updateStateBound));
             }
         }
     }
@@ -5801,9 +5825,9 @@ class CQPositionValidate {
      */
     toJSON() {
         return {
-            inlineSize: !this.#resizeObservableWidth,
+            inlineSize: !this.#hasVariableWidth,
             normal: true,
-            size: !this.#resizeObservableWidth && !this.#resizeObservableHeight
+            size: !this.#hasVariableWidth && !this.#hasVariableHeight
         };
     }
     /**
@@ -5818,11 +5842,11 @@ class CQPositionValidate {
         const hasPosition = this.#deref() !== void 0;
         switch (cqType) {
             case 'inline-size':
-                return hasPosition && !this.#resizeObservableWidth;
+                return hasPosition && !this.#hasVariableWidth;
             case 'normal':
                 return true;
             case 'size':
-                return hasPosition && !this.#resizeObservableWidth && !this.#resizeObservableHeight;
+                return hasPosition && !this.#hasVariableWidth && !this.#hasVariableHeight;
         }
         return false;
     }
@@ -5839,8 +5863,8 @@ class CQPositionValidate {
             if (this.#subscribers.length === 1) {
                 const position = this.#deref();
                 if (position) {
-                    this.#unsubscribe.push(position.stores.resizeObservableHeight.subscribe(this.#updateStateBound));
-                    this.#unsubscribe.push(position.stores.resizeObservableWidth.subscribe(this.#updateStateBound));
+                    this.#unsubscribe.push(position.stores.hasVariableHeight.subscribe(this.#updateStateBound));
+                    this.#unsubscribe.push(position.stores.hasVariableWidth.subscribe(this.#updateStateBound));
                 }
             }
             handler(this);
@@ -5862,8 +5886,8 @@ class CQPositionValidate {
             unsubscribe();
         }
         this.#unsubscribe.length = 0;
-        this.#resizeObservableHeight = false;
-        this.#resizeObservableWidth = false;
+        this.#hasVariableHeight = false;
+        this.#hasVariableWidth = false;
         if (notify) {
             this.#updateSubscribers();
         }
@@ -5878,8 +5902,8 @@ class CQPositionValidate {
     #updateState() {
         const position = this.#deref();
         if (position) {
-            this.#resizeObservableHeight = position.resizeObservableHeight;
-            this.#resizeObservableWidth = position.resizeObservableWidth;
+            this.#hasVariableHeight = position.hasVariableHeight;
+            this.#hasVariableWidth = position.hasVariableWidth;
         }
         this.#updateSubscribers();
     }

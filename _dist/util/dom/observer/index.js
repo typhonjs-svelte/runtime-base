@@ -136,6 +136,34 @@ class ResizeObserverManager
    }
 
    /**
+    * Returns whether the given element and / or target is currently being monitored for resize observeration.
+    *
+    * @param {HTMLElement} el - Element to check.
+    *
+    * @param {import('./types').ResizeObserverData.ResizeTarget} [target] - A specific target to check.
+    *
+    * @returns {boolean} Is this element and / or target being monitored.
+    */
+   has(el, target = void 0)
+   {
+      const subscribers = this.#elMap.get(el);
+      if (Array.isArray(subscribers))
+      {
+         if (target !== void 0)
+         {
+            const index = subscribers.findIndex((entry) => entry.target === target);
+            return index !== -1;
+         }
+         else
+         {
+            return true;
+         }
+      }
+
+      return false;
+   }
+
+   /**
     * Removes all {@link ResizeObserverData.ResizeTarget} instances for the given element from monitoring when just an
     * element is provided otherwise removes a specific target from the monitoring map. If no more targets remain then
     * the element is removed from monitoring.
