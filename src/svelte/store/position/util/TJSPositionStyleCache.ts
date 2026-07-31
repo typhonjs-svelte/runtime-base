@@ -27,12 +27,12 @@ export class TJSPositionStyleCache
 
    stores: {
       element: Writable<HTMLElement | undefined>,
+      hasVariableHeight: Writable<boolean>,
+      hasVariableSize: Writable<boolean>,
+      hasVariableWidth: Writable<boolean>,
       resizeContentHeight: Writable<number | undefined>,
       resizeContentWidth: Writable<number | undefined>,
       resizeObserved: Writable<ResizeObserverData.ResizeObject>,
-      resizeObservable: Writable<boolean>,
-      resizeObservableHeight: Writable<boolean>,
-      resizeObservableWidth: Writable<boolean>,
       resizeOffsetHeight: Writable<number | undefined>,
       resizeOffsetWidth: Writable<number | undefined>
    }
@@ -69,9 +69,9 @@ export class TJSPositionStyleCache
          resizeContentHeight: propertyStore(storeResizeObserved, 'contentHeight'),
          resizeContentWidth: propertyStore(storeResizeObserved, 'contentWidth'),
          resizeObserved: storeResizeObserved,
-         resizeObservable: writable(false),
-         resizeObservableHeight: writable(false),
-         resizeObservableWidth: writable(false),
+         hasVariableSize: writable(false),
+         hasVariableHeight: writable(false),
+         hasVariableWidth: writable(false),
          resizeOffsetHeight: propertyStore(storeResizeObserved, 'offsetHeight'),
          resizeOffsetWidth: propertyStore(storeResizeObserved, 'offsetWidth')
       };

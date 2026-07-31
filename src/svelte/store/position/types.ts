@@ -154,14 +154,20 @@ interface Stores {
    element: Readable<HTMLElement | undefined>;
 
    /**
-    * Readable store for when the height is intrinsic; `auto` or `inherit`.
+    * Readable store for when the height is variable / intrinsic or extrinsic; `auto` or `inherit`.
     */
-   intrinsicHeight: Readable<boolean>;
+   hasVariableHeight: Readable<boolean>;
 
    /**
-    * Readable store for when the width is intrinsic; `auto` or `inherit`.
+    * Readable store indicating when `width` or `height` is `auto` or `inherit` indicating that this position
+    * instance is a good candidate for the {@link #runtime/svelte/action/dom/observer!resizeObserver} action.
     */
-   intrinsicWidth: Readable<boolean>;
+   hasVariableSize: Readable<boolean>;
+
+   /**
+    * Readable store for when the width is variable / intrinsic or extrinsic; `auto` or `inherit`.
+    */
+   hasVariableWidth: Readable<boolean>;
 
    /**
     * Readable store for `contentHeight`.
@@ -172,22 +178,6 @@ interface Stores {
     * Readable store for `contentWidth`.
     */
    resizeContentWidth: Readable<number | undefined>;
-
-   /**
-    * Readable store indicating when `width` or `height` is `auto` or `inherit` indicating that this position
-    * instance is a good candidate for the {@link #runtime/svelte/action/dom/observer!resizeObserver} action.
-    */
-   resizeObservable: Readable<boolean>;
-
-   /**
-    * Readable store indicating when `height` is `auto` or `inherit`.
-    */
-   resizeObservableHeight: Readable<boolean>;
-
-   /**
-    * Readable store indicating when `width` is `auto` or `inherit`.
-    */
-   resizeObservableWidth: Readable<boolean>;
 
    /**
     * Readable store for `offsetHeight`.

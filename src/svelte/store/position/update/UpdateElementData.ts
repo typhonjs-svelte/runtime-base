@@ -34,8 +34,6 @@ export class UpdateElementData
    queued: boolean;
 
    storeDimension: Writable<{ width: number | 'auto' | 'inherit' | null, height: number | 'auto' | 'inherit' | null }>;
-   storeIntrinsicHeight: Writable<boolean>;
-   storeIntrinsicWidth: Writable<boolean>;
    storeTransform: Writable<TransformAPI.TransformData>;
 
    styleCache: TJSPositionStyleCache;
@@ -84,14 +82,6 @@ export class UpdateElementData
       /**
        */
       this.storeDimension = writable(this.dimensionData);
-
-      /**
-       */
-      this.storeIntrinsicHeight = writable(false);
-
-      /**
-       */
-      this.storeIntrinsicWidth = writable(false);
 
       /**
        */

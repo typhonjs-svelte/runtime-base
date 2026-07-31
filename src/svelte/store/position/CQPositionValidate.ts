@@ -31,8 +31,8 @@ export class CQPositionValidate implements Readable<CQPositionValidate>
     */
    #unsubscribe: Unsubscriber[] = [];
 
-   #resizeObservableHeight = false;
-   #resizeObservableWidth = false;
+   #hasVariableHeight = false;
+   #hasVariableWidth = false;
 
    readonly #updateStateBound: Subscriber<boolean>;
 
@@ -82,8 +82,8 @@ export class CQPositionValidate implements Readable<CQPositionValidate>
          this.#position = new WeakRef(position);
          if (this.#subscribers.length)
          {
-            this.#unsubscribe.push(position.stores.resizeObservableHeight.subscribe(this.#updateStateBound));
-            this.#unsubscribe.push(position.stores.resizeObservableWidth.subscribe(this.#updateStateBound));
+            this.#unsubscribe.push(position.stores.hasVariableHeight.subscribe(this.#updateStateBound));
+            this.#unsubscribe.push(position.stores.hasVariableWidth.subscribe(this.#updateStateBound));
          }
       }
    }
@@ -94,9 +94,9 @@ export class CQPositionValidate implements Readable<CQPositionValidate>
    toJSON(): { inlineSize: boolean; normal: boolean; size: boolean }
    {
       return {
-         inlineSize: !this.#resizeObservableWidth,
+         inlineSize: !this.#hasVariableWidth,
          normal: true,
-         size: !this.#resizeObservableWidth && !this.#resizeObservableHeight
+         size: !this.#hasVariableWidth && !this.#hasVariableHeight
       }
    }
 
@@ -114,13 +114,13 @@ export class CQPositionValidate implements Readable<CQPositionValidate>
       switch (cqType)
       {
          case 'inline-size':
-            return hasPosition && !this.#resizeObservableWidth;
+            return hasPosition && !this.#hasVariableWidth;
 
          case 'normal':
             return true;
 
          case 'size':
-            return hasPosition && !this.#resizeObservableWidth && !this.#resizeObservableHeight;
+            return hasPosition && !this.#hasVariableWidth && !this.#hasVariableHeight;
       }
 
       return false;
@@ -146,8 +146,8 @@ export class CQPositionValidate implements Readable<CQPositionValidate>
 
             if (position)
             {
-               this.#unsubscribe.push(position.stores.resizeObservableHeight.subscribe(this.#updateStateBound));
-               this.#unsubscribe.push(position.stores.resizeObservableWidth.subscribe(this.#updateStateBound));
+               this.#unsubscribe.push(position.stores.hasVariableHeight.subscribe(this.#updateStateBound));
+               this.#unsubscribe.push(position.stores.hasVariableWidth.subscribe(this.#updateStateBound));
             }
          }
 
@@ -174,8 +174,8 @@ export class CQPositionValidate implements Readable<CQPositionValidate>
       for (const unsubscribe of this.#unsubscribe) { unsubscribe(); }
       this.#unsubscribe.length = 0;
 
-      this.#resizeObservableHeight = false;
-      this.#resizeObservableWidth = false;
+      this.#hasVariableHeight = false;
+      this.#hasVariableWidth = false;
 
       if (notify) { this.#updateSubscribers(); }
    }
@@ -194,8 +194,8 @@ export class CQPositionValidate implements Readable<CQPositionValidate>
       const position = this.#deref();
       if (position)
       {
-         this.#resizeObservableHeight = position.resizeObservableHeight;
-         this.#resizeObservableWidth = position.resizeObservableWidth;
+         this.#hasVariableHeight = position.hasVariableHeight;
+         this.#hasVariableWidth = position.hasVariableWidth;
       }
 
       this.#updateSubscribers();

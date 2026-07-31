@@ -119,19 +119,19 @@ class TJSPosition implements TJSPosition.WritableExt
     * Tracks the current state if this position instance is a candidate for resize observation by the `resizeObserver`
     * action. This is `true` when `width` or `height` is `auto` or `inherit`.
     */
-   #resizeObservable: boolean = false;
+   #hasVariableSize: boolean = false;
 
    /**
     * Tracks the current state if this position instance is a candidate for resize observation by the `resizeObserver`
     * action. This is `true` when `height` is `auto` or `inherit`.
     */
-   #resizeObservableHeight: boolean = false;
+   #hasVariableHeight: boolean = false;
 
    /**
     * Tracks the current state if this position instance is a candidate for resize observation by the `resizeObserver`
     * action. This is `true` when `width` is `auto` or `inherit`.
     */
-   #resizeObservableWidth: boolean = false;
+   #hasVariableWidth: boolean = false;
 
    /**
     */
@@ -330,13 +330,11 @@ class TJSPosition implements TJSPosition.WritableExt
          // Readable stores based on updates or from resize observer changes.
          dimension: { subscribe: updateData.storeDimension.subscribe },
          element: { subscribe: this.#styleCache.stores.element.subscribe },
-         intrinsicHeight: { subscribe: updateData.storeIntrinsicHeight.subscribe },
-         intrinsicWidth: { subscribe: updateData.storeIntrinsicWidth.subscribe },
+         hasVariableSize: { subscribe: this.#styleCache.stores.hasVariableSize.subscribe },
+         hasVariableHeight: { subscribe: this.#styleCache.stores.hasVariableHeight.subscribe },
+         hasVariableWidth: { subscribe: this.#styleCache.stores.hasVariableWidth.subscribe },
          resizeContentHeight: { subscribe: this.#styleCache.stores.resizeContentHeight.subscribe },
          resizeContentWidth: { subscribe: this.#styleCache.stores.resizeContentWidth.subscribe },
-         resizeObservable: { subscribe: this.#styleCache.stores.resizeObservable.subscribe },
-         resizeObservableHeight: { subscribe: this.#styleCache.stores.resizeObservableHeight.subscribe },
-         resizeObservableWidth: { subscribe: this.#styleCache.stores.resizeObservableWidth.subscribe },
          resizeOffsetHeight: { subscribe: this.#styleCache.stores.resizeOffsetHeight.subscribe },
          resizeOffsetWidth: { subscribe: this.#styleCache.stores.resizeOffsetWidth.subscribe },
          transform: { subscribe: updateData.storeTransform.subscribe },
@@ -456,26 +454,27 @@ class TJSPosition implements TJSPosition.WritableExt
    }
 
    /**
+    * Returns `true` when the height is variable / intrinsic or extrinsic; `auto` or `inherit`.
+    */
+   get hasVariableHeight(): boolean { return this.#hasVariableHeight; }
+
+   /**
+    * Returns `true` when `width` or `height` is `auto` or `inherit` indicating that this position
+    * instance is a good candidate for the {@link #runtime/svelte/action/dom/observer!resizeObserver} action.
+    */
+   get hasVariableSize(): boolean { return this.#hasVariableSize; }
+
+   /**
+    * Returns `true` when the width is variable / intrinsic or extrinsic; `auto` or `inherit`.
+    */
+   get hasVariableWidth(): boolean { return this.#hasVariableWidth; }
+
+   /**
     * Returns the associated {@link TJSPosition.PositionParent} instance.
     *
     * @returns The current position parent instance.
     */
    get parent(): TJSPosition.PositionParent | undefined { return this.#parent; }
-
-   /**
-    * Returns the resize observable state which is `true` whenever `width` or `height` is `auto` or `inherit`.
-    */
-   get resizeObservable(): boolean { return this.#resizeObservable; }
-
-   /**
-    * Returns the resize observable state which is `true` whenever `height` is `auto` or `inherit`.
-    */
-   get resizeObservableHeight(): boolean { return this.#resizeObservableHeight; }
-
-   /**
-    * Returns the resize observable state which is `true` whenever `width` is `auto` or `inherit`.
-    */
-   get resizeObservableWidth(): boolean { return this.#resizeObservableWidth; }
 
    /**
     * Returns the state API.
@@ -1078,9 +1077,9 @@ class TJSPosition implements TJSPosition.WritableExt
          if (data.zIndex !== position.zIndex) { data.zIndex = position.zIndex; changeSet.zIndex = true; }
       }
 
-      const widthIsObservable: boolean = position.width === 'auto' || position.width === 'inherit';
+      const isWidthVariable: boolean = position.width === 'auto' || position.width === 'inherit';
 
-      if (isFiniteOrNull(position.width) || widthIsObservable)
+      if (isFiniteOrNull(position.width) || isWidthVariable)
       {
          position.width = typeof position.width === 'number' ? Math.round(position.width) : position.width;
 
@@ -1091,9 +1090,9 @@ class TJSPosition implements TJSPosition.WritableExt
          }
       }
 
-      const heightIsObservable: boolean = position.height === 'auto' || position.height === 'inherit';
+      const isHeightVariable: boolean = position.height === 'auto' || position.height === 'inherit';
 
-      if (isFiniteOrNull(position.height) || heightIsObservable)
+      if (isFiniteOrNull(position.height) || isHeightVariable)
       {
          position.height = typeof position.height === 'number' ? Math.round(position.height) : position.height;
 
@@ -1104,25 +1103,25 @@ class TJSPosition implements TJSPosition.WritableExt
          }
       }
 
-      // Potentially update the `resizeObservable` store when the state of `width` or `height` changes between
+      // Potentially update the `hasVariableSize` store when the state of `width` or `height` changes between
       // `auto` / `inherit` to a number or null.
-      const resizeObservable: boolean = widthIsObservable || heightIsObservable;
-      if (this.#resizeObservable !== resizeObservable)
+      const hasVariableSize: boolean = isWidthVariable || isHeightVariable;
+      if (this.#hasVariableSize !== hasVariableSize)
       {
-         this.#resizeObservable = resizeObservable;
-         this.#styleCache.stores.resizeObservable.set(resizeObservable);
+         this.#hasVariableSize = hasVariableSize;
+         this.#styleCache.stores.hasVariableSize.set(hasVariableSize);
       }
 
-      if (this.#resizeObservableHeight !== heightIsObservable)
+      if (this.#hasVariableHeight !== isHeightVariable)
       {
-         this.#resizeObservableHeight = heightIsObservable;
-         this.#styleCache.stores.resizeObservableHeight.set(heightIsObservable);
+         this.#hasVariableHeight = isHeightVariable;
+         this.#styleCache.stores.hasVariableHeight.set(isHeightVariable);
       }
 
-      if (this.#resizeObservableWidth !== widthIsObservable)
+      if (this.#hasVariableWidth !== isWidthVariable)
       {
-         this.#resizeObservableWidth = widthIsObservable;
-         this.#styleCache.stores.resizeObservableWidth.set(widthIsObservable);
+         this.#hasVariableWidth = isWidthVariable;
+         this.#styleCache.stores.hasVariableWidth.set(isWidthVariable);
       }
 
       if (el)
