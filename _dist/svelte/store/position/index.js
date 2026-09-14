@@ -631,15 +631,20 @@ class AnimationManager {
             data.current = timeFrame - data.start;
             // Remove this animation instance if current animating time exceeds duration.
             if (data.current >= data.duration) {
+                console.log(`!!! AnimationManager - animate - 0 - current > duration`);
+                console.log(`!!! AnimationManager - animate - 1 - data.keys: `, data.keys);
                 // Prepare final update with end position data.
                 if (data.destination) {
+                    console.log(`!!! AnimationManager - animate - 2 - data.destination: `, data.destination);
+                    console.log(`!!! AnimationManager - animate - 3 - Object.keys(data.destination): `, Object.keys(data.destination));
                     for (let dataCntr = data.keys.length; --dataCntr >= 0;) {
                         const key = data.keys[dataCntr];
-                        if (data.destination[key]) {
+                        if (data.destination[key] !== void 0) {
                             data.newData[key] = data.destination[key];
                         }
                     }
                 }
+                console.log(`!!! AnimationManager - animate - 4 - data.newData: `, data.newData);
                 data.position.set(data.newData, AnimationManager.#tjsPositionSetOptions);
                 AnimationManager.#activeList.splice(cntr, 1);
                 this.#cleanupData(data);
@@ -724,17 +729,17 @@ class AnimationManager {
             data.el = void 0;
             data.resolve = void 0;
             // `data` is going out of scope. Remove retained data that must be defined otherwise.
-            // @ts-expect-error   
+            // @ts-expect-error
             data.ease = void 0;
-            // @ts-expect-error   
+            // @ts-expect-error
             data.initial = void 0;
-            // @ts-expect-error   
+            // @ts-expect-error
             data.interpolate = void 0;
-            // @ts-expect-error   
+            // @ts-expect-error
             data.keys = void 0;
-            // @ts-expect-error   
+            // @ts-expect-error
             data.newData = void 0;
-            // @ts-expect-error   
+            // @ts-expect-error
             data.position = void 0;
         }
     }
@@ -5348,6 +5353,12 @@ class TJSPosition {
         if (!isObject(position)) {
             throw new TypeError(`TJSPosition - set error: 'position' is not an object.`);
         }
+        // // @ts-expect-error
+        // if (Number.isFinite(position.rotateZ) && position.rotateZ < 1)
+        // {
+        //    console.log(`!!! TJSPos - set - position.rotateZ: `, position.rotateZ)
+        //    console.trace()
+        // }
         // TJSPosition.PositionParent
         const parent = this.#parent;
         // An early out to prevent `set` from taking effect if not enabled.
