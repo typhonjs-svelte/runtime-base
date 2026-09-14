@@ -164,7 +164,7 @@ export class AnimationManager
                for (let dataCntr: number = data.keys.length; --dataCntr >= 0;)
                {
                   const key: AnimationAPI.AnimationKey = data.keys[dataCntr];
-                  if (data.destination[key]) { data.newData[key] = data.destination[key]; }
+                  if (data.destination[key] !== void 0) { data.newData[key] = data.destination[key]; }
                }
             }
 
@@ -277,17 +277,17 @@ export class AnimationManager
 
          // `data` is going out of scope. Remove retained data that must be defined otherwise.
 
-         // @ts-expect-error   
+         // @ts-expect-error
          data.ease = void 0;
-         // @ts-expect-error   
+         // @ts-expect-error
          data.initial = void 0;
-         // @ts-expect-error   
+         // @ts-expect-error
          data.interpolate = void 0;
-         // @ts-expect-error   
+         // @ts-expect-error
          data.keys = void 0;
-         // @ts-expect-error   
+         // @ts-expect-error
          data.newData = void 0;
-         // @ts-expect-error   
+         // @ts-expect-error
          data.position = void 0;
       }
    }
