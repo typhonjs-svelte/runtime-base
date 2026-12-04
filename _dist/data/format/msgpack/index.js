@@ -14,6 +14,8 @@ var bundledStrings$1;
 var referenceMap;
 var currentExtensions = [];
 var dataView;
+var arrayAllocationBudget;
+var fragmentEnd = 0;
 var defaultOptions = {
 	useRecords: false,
 	mapsAsObjects: true
@@ -54,7 +56,13 @@ class Unpackr {
 			// re-entrant execution, save the state and restore it after we do this unpack
 			return saveState(() => {
 				clearSource();
-				return this ? this.unpack(source, options) : Unpackr.prototype.unpack.call(defaultOptions, source, options);
+				try {
+					return this ? this.unpack(source, options) : Unpackr.prototype.unpack.call(defaultOptions, source, options);
+				} catch (error) {
+					if (error && typeof error == 'object')
+						nestedUnpackErrors.add(error);
+					throw error;
+				}
 			});
 		}
 		if (!source.buffer && source.constructor === ArrayBuffer)
@@ -66,6 +74,8 @@ class Unpackr {
 			position$1 = 0;
 			srcEnd = options > -1 ? options : source.length;
 		}
+		// the native string extractor reads the underlying ArrayBuffer, which can hold other data past this view
+		if (srcEnd > source.length) srcEnd = source.length;
 		srcStringEnd = 0;
 		srcString = null;
 		bundledStrings$1 = null;
@@ -98,16 +108,31 @@ class Unpackr {
 		return checkedRead(options);
 	}
 	unpackMultiple(source, forEach) {
+		if (src) {
+			return saveState(() => {
+				clearSource();
+				try {
+					return this ? this.unpackMultiple(source, forEach) : defaultUnpackr.unpackMultiple(source, forEach);
+				} catch (error) {
+					if (error && typeof error == 'object')
+						nestedUnpackErrors.add(error);
+					throw error;
+				}
+			});
+		}
 		let values, lastPosition = 0;
 		try {
 			sequentialMode = true;
 			let size = source.length;
 			let value = this ? this.unpack(source, size) : defaultUnpackr.unpack(source, size);
 			if (forEach) {
-				if (forEach(value, lastPosition, position$1) === false) return;
-				while(position$1 < size) {
-					lastPosition = position$1;
-					if (forEach(checkedRead(), lastPosition, position$1) === false) {
+				let end = position$1;
+				if (forEach(value, lastPosition, end) === false) return;
+				while(end < size) {
+					lastPosition = end;
+					value = checkedRead();
+					end = position$1;
+					if (forEach(value, lastPosition, end) === false) {
 						return;
 					}
 				}
@@ -121,8 +146,12 @@ class Unpackr {
 				return values;
 			}
 		} catch(error) {
-			error.lastPosition = lastPosition;
-			error.values = values;
+			// a value thrown by an extension need not be an object, and assigning to it would throw a TypeError
+			// that hides the original failure (unpack() already leaves such values untouched)
+			if (error && typeof error == 'object') {
+				error.lastPosition = lastPosition;
+				error.values = values;
+			}
 			throw error;
 		} finally {
 			sequentialMode = false;
@@ -161,6 +190,7 @@ class Unpackr {
 		return this.unpack(source, options);
 	}
 }
+const nestedUnpackErrors = new WeakSet();
 function checkedRead(options) {
 	try {
 		if (!currentUnpackr.trusted && !sequentialMode) {
@@ -169,6 +199,7 @@ function checkedRead(options) {
 				currentStructures.length = sharedLength;
 		}
 		let result;
+		arrayAllocationBudget = srcEnd - position$1;
 		if (currentUnpackr._readStruct && src[position$1] < 0x40 && src[position$1] >= 0x20) {
 			result = currentUnpackr._readStruct(src, position$1, srcEnd);
 			src = null; // dispose of this so that recursive unpack calls don't save state
@@ -181,9 +212,9 @@ function checkedRead(options) {
 			position$1 = bundledStrings$1.postBundlePosition;
 			bundledStrings$1 = null;
 		}
-		if (sequentialMode)
+		if (sequentialMode && position$1 <= srcEnd)
 			// we only need to restore the structures if there was an error, but if we completed a read,
-			// we can clear this out and keep the structures we read
+			// we can clear this out and keep the structures we read (an over-read is an error, thrown below)
 			currentStructures.restoreStructures = null;
 
 		if (position$1 == srcEnd) {
@@ -212,10 +243,25 @@ function checkedRead(options) {
 		if (currentStructures && currentStructures.restoreStructures)
 			restoreStructures();
 		clearSource();
-		if (error instanceof RangeError || error.message.startsWith('Unexpected end of buffer') || position$1 > srcEnd) {
-			error.incomplete = true;
-		}
+		classifyIncomplete(error);
 		throw error;
+	}
+}
+
+function classifyIncomplete(error) {
+	if (!error || typeof error != 'object')
+		return;
+	if (position$1 > srcEnd) {
+		error.incomplete = true;
+	} else if (nestedUnpackErrors.has(error)) {
+		// from an extension unpacking embedded data that this source fully contained, so more bytes can't help
+		if (error.incomplete)
+			error.incomplete = false;
+	} else if ((error instanceof RangeError && position$1 + 8 > srcEnd) ||
+			(typeof error.message == 'string' && error.message.startsWith('Unexpected end of buffer'))) {
+		// a DataView read past the end of the source; these read at most 8 bytes and precede advancing position.
+		// A stack overflow (from deeply nested input) is a RangeError too, and fatal unless it lands in this window.
+		error.incomplete = true;
 	}
 }
 
@@ -310,11 +356,13 @@ function read() {
 				// bin 16
 				value = dataView.getUint16(position$1);
 				position$1 += 2;
+				if (value > srcEnd - position$1) throw endOfMessagePackError(position$1 + value);
 				return readBin(value);
 			case 0xc6:
 				// bin 32
 				value = dataView.getUint32(position$1);
 				position$1 += 4;
+				if (value > srcEnd - position$1) throw endOfMessagePackError(position$1 + value);
 				return readBin(value);
 			case 0xc7:
 				// ext 8
@@ -407,8 +455,10 @@ function read() {
 						} else if (extension.noBuffer) {
 							position$1++; // skip filler byte
 							return extension();
-						} else
+						} else {
+							if (position$1 >= srcEnd) throw endOfMessagePackError();
 							return extension(src.subarray(position$1, ++position$1));
+						}
 					} else
 						throw new Error('Unknown extension ' + value);
 				}
@@ -440,6 +490,7 @@ function read() {
 			// str 16
 				value = dataView.getUint16(position$1);
 				position$1 += 2;
+				if (value > srcEnd - position$1) throw endOfMessagePackError(position$1 + value);
 				if (srcStringEnd >= position$1) {
 					return srcString.slice(position$1 - srcStringStart, (position$1 += value) - srcStringStart);
 				}
@@ -448,6 +499,7 @@ function read() {
 			// str 32
 				value = dataView.getUint32(position$1);
 				position$1 += 4;
+				if (value > srcEnd - position$1) throw endOfMessagePackError(position$1 + value);
 				if (srcStringEnd >= position$1) {
 					return srcString.slice(position$1 - srcStringStart, (position$1 += value) - srcStringStart);
 				}
@@ -475,11 +527,7 @@ function read() {
 			default: // negative int
 				if (token >= 0xe0)
 					return token - 0x100;
-				if (token === undefined) {
-					let error = new Error('Unexpected end of MessagePack data');
-					error.incomplete = true;
-					throw error;
-				}
+				if (token === undefined) throw endOfMessagePackError();
 				throw new Error('Unknown MessagePack token ' + token);
 
 		}
@@ -576,43 +624,49 @@ function readStringJS(length) {
 			units.push(byte1);
 		} else if ((byte1 & 0xe0) === 0xc0) {
 			// 2 bytes
-			const byte2 = src[position$1++] & 0x3f;
-			const codePoint = ((byte1 & 0x1f) << 6) | byte2;
-			// Reject overlong encoding: 2-byte sequences must encode values >= 0x80
-			if (codePoint < 0x80) {
-				units.push(0xFFFD); // replacement character
+			if (byte1 < 0xc2 || position$1 >= end || (src[position$1] & 0xc0) !== 0x80) {
+				units.push(0xFFFD);
 			} else {
-				units.push(codePoint);
+				const byte2 = src[position$1++] & 0x3f;
+				units.push(((byte1 & 0x1f) << 6) | byte2);
 			}
 		} else if ((byte1 & 0xf0) === 0xe0) {
 			// 3 bytes
-			const byte2 = src[position$1++] & 0x3f;
-			const byte3 = src[position$1++] & 0x3f;
-			const codePoint = ((byte1 & 0x1f) << 12) | (byte2 << 6) | byte3;
-			// Reject overlong encoding: 3-byte sequences must encode values >= 0x800
-			// Also reject surrogates (0xD800-0xDFFF)
-			if (codePoint < 0x800 || (codePoint >= 0xD800 && codePoint <= 0xDFFF)) {
-				units.push(0xFFFD); // replacement character
+			const byte2 = position$1 < end ? src[position$1] : 0;
+			if (position$1 >= end || (byte2 & 0xc0) !== 0x80 ||
+				(byte1 === 0xe0 && byte2 < 0xa0) || (byte1 === 0xed && byte2 >= 0xa0)) {
+				units.push(0xFFFD);
 			} else {
-				units.push(codePoint);
+				position$1++;
+				if (position$1 >= end || (src[position$1] & 0xc0) !== 0x80) {
+					units.push(0xFFFD);
+				} else {
+					const byte3 = src[position$1++] & 0x3f;
+					units.push(((byte1 & 0x1f) << 12) | ((byte2 & 0x3f) << 6) | byte3);
+				}
 			}
 		} else if ((byte1 & 0xf8) === 0xf0) {
 			// 4 bytes
-			const byte2 = src[position$1++] & 0x3f;
-			const byte3 = src[position$1++] & 0x3f;
-			const byte4 = src[position$1++] & 0x3f;
-			let unit = ((byte1 & 0x07) << 0x12) | (byte2 << 0x0c) | (byte3 << 0x06) | byte4;
-			// Reject overlong encoding: 4-byte sequences must encode values >= 0x10000
-			// Also reject values > 0x10FFFF (maximum valid Unicode)
-			if (unit < 0x10000 || unit > 0x10FFFF) {
-				units.push(0xFFFD); // replacement character
-			} else if (unit > 0xffff) {
-				unit -= 0x10000;
-				units.push(((unit >>> 10) & 0x3ff) | 0xd800);
-				unit = 0xdc00 | (unit & 0x3ff);
-				units.push(unit);
+			const byte2 = position$1 < end ? src[position$1] : 0;
+			if (byte1 > 0xf4 || position$1 >= end || (byte2 & 0xc0) !== 0x80 ||
+				(byte1 === 0xf0 && byte2 < 0x90) || (byte1 === 0xf4 && byte2 >= 0x90)) {
+				units.push(0xFFFD);
 			} else {
-				units.push(unit);
+				position$1++;
+				if (position$1 >= end || (src[position$1] & 0xc0) !== 0x80) {
+					units.push(0xFFFD);
+				} else {
+					const byte3 = src[position$1++] & 0x3f;
+					if (position$1 >= end || (src[position$1] & 0xc0) !== 0x80) {
+						units.push(0xFFFD);
+					} else {
+						const byte4 = src[position$1++] & 0x3f;
+						let unit = ((byte1 & 0x07) << 0x12) | ((byte2 & 0x3f) << 0x0c) | (byte3 << 0x06) | byte4;
+						unit -= 0x10000;
+						units.push(((unit >>> 10) & 0x3ff) | 0xd800);
+						units.push(0xdc00 | (unit & 0x3ff));
+					}
+				}
 			}
 		} else {
 			units.push(0xFFFD); // replacement character for invalid lead byte
@@ -631,7 +685,23 @@ function readStringJS(length) {
 	return result;
 }
 
+// end: the least offset the value must reach, from a length header that runs past srcEnd. As missingBytes it
+// lets a stream wait for that many more bytes before unpacking again. A header itself read past srcEnd came
+// from bytes after an end argument, so it says nothing about the value.
+function endOfMessagePackError(end) {
+	let error = new Error('Unexpected end of MessagePack data');
+	error.incomplete = true;
+	if (end > srcEnd && position$1 <= srcEnd)
+		error.missingBytes = end - srcEnd;
+	return error;
+}
+
 function readArray(length) {
+	// every element occupies at least one byte, so a length beyond what remains in the source can never
+	// be satisfied; check before allocating so a small header can not force a large allocation. Nested
+	// arrays each pass that per-array check yet still pre-allocate, so also spend from a per-decode
+	// budget of the remaining bytes -- the summed lengths of any valid tree stay under it
+	if (length > srcEnd - position$1 || (arrayAllocationBudget -= length) < 0) throw endOfMessagePackError(position$1 + length);
 	let array = new Array(length);
 	for (let i = 0; i < length; i++) {
 		array[i] = read();
@@ -642,6 +712,7 @@ function readArray(length) {
 }
 
 function readMap(length) {
+	if (length > (srcEnd - position$1) / 2) throw endOfMessagePackError(position$1 + 2 * length); // each entry needs at least two bytes
 	if (currentUnpackr.mapsAsObjects) {
 		let object = {};
 		for (let i = 0; i < length; i++) {
@@ -663,16 +734,27 @@ function readMap(length) {
 var fromCharCode = String.fromCharCode;
 function longStringInJS(length) {
 	let start = position$1;
+	if (src.latin1Slice) {
+		let end = start + length;
+		if (end > srcEnd)
+			return;
+		for (let i = start; i < end; i++) {
+			if ((src[i] & 0x80) > 0)
+				return;
+		}
+		position$1 = end;
+		return src.latin1Slice(start, end);
+	}
 	let bytes = new Array(length);
 	for (let i = 0; i < length; i++) {
 		const byte = src[position$1++];
 		if ((byte & 0x80) > 0) {
-				position$1 = start;
-				return;
-			}
-			bytes[i] = byte;
+			position$1 = start;
+			return;
 		}
-		return fromCharCode.apply(String, bytes);
+		bytes[i] = byte;
+	}
+	return fromCharCode.apply(String, bytes);
 }
 function shortStringInJS(length) {
 	if (length < 4) {
@@ -851,6 +933,8 @@ function readBin(length) {
 		src.subarray(position$1, position$1 += length);
 }
 function readExt(length) {
+	// the payload is handed to the extension, so it must be complete
+	if (length >= srcEnd - position$1) throw endOfMessagePackError(position$1 + 1 + length);
 	let type = src[position$1++];
 	if (currentExtensions[type]) {
 		let end;
@@ -881,6 +965,7 @@ function readKey() {
 		position$1--;
 		return asSafeString(read());
 	}
+	if (length > srcEnd - position$1) throw endOfMessagePackError(position$1 + length);
 	let key = ((length << 5) ^ (length > 1 ? dataView.getUint16(position$1) : length > 0 ? src[position$1] : 0)) & 0xfff;
 	let entry = keyCache[key];
 	let checkPosition = position$1;
@@ -939,7 +1024,7 @@ function asSafeString(property) {
 	if (currentUnpackr.allowArraysInMapKeys && Array.isArray(property) && property.flat().every(item => ['string', 'number', 'boolean', 'bigint'].includes(typeof item))) {
 		return property.flat().toString();
 	}
-	throw new Error(`Invalid property type for record: ${typeof property}`);
+	throw new Error(`Invalid property type for record: ${typeof property}. A MessagePack map with non-string keys can be decoded as a Map with mapsAsObjects: false`);
 }
 // the registration of the record definition extension (as "r")
 const recordDefinition = (id, highByte) => {
@@ -953,9 +1038,11 @@ const recordDefinition = (id, highByte) => {
 	let existingStructure = currentStructures[id];
 	// If it is a shared structure, we need to restore any changes after reading.
 	// Also in sequential mode, we may get incomplete reads and thus errors, and we need to restore
-	// to the state prior to an incomplete read in order to properly resume.
-	if (existingStructure && (existingStructure.isShared || sequentialMode)) {
-		(currentStructures.restoreStructures || (currentStructures.restoreStructures = []))[id] = existingStructure;
+	// to the state prior to an incomplete read in order to properly resume, including ids that were undefined.
+	if (sequentialMode || existingStructure && existingStructure.isShared) {
+		let restore = currentStructures.restoreStructures || (currentStructures.restoreStructures = []);
+		if (!(id in restore)) // the first is from before this read
+			restore[id] = existingStructure;
 	}
 	currentStructures[id] = structure;
 	structure.read = createStructureReader(structure, firstByte);
@@ -1004,6 +1091,13 @@ let errors = {
 };
 currentExtensions[0x65] = () => {
 	let data = read();
+	if (data[0] === 'AggregateError' && errors.AggregateError) {
+		// AggregateError(errors, message, options): the flat [name, message, cause] shape used for
+		// other errors would put the message where the iterable goes, which is how a round-tripped
+		// AggregateError ended up with message "[object Object]" and errors spelling out the message.
+		// A payload written before errors were carried has only three entries; give it an empty list.
+		return new errors.AggregateError(data[3] || [], data[1], { cause: data[2] });
+	}
 	if (!errors[data[0]]) {
 		let error = Error(data[1], { cause: data[2] });
 		error.name = data[0];
@@ -1122,6 +1216,7 @@ function saveState(callback) {
 	let savedSrcString = srcString;
 	let savedReferenceMap = referenceMap;
 	let savedBundledStrings = bundledStrings$1;
+	let savedArrayAllocationBudget = arrayAllocationBudget;
 
 	// TODO: We may need to revisit this if we do more external calls to user code (since it could be slow)
 	let savedSrc = new Uint8Array(src.slice(0, srcEnd)); // we copy the data in case it changes while external data is processed
@@ -1129,27 +1224,159 @@ function saveState(callback) {
 	let savedStructuresContents = currentStructures.slice(0, currentStructures.length);
 	let savedPackr = currentUnpackr;
 	let savedSequentialMode = sequentialMode;
-	let value = callback();
-	srcEnd = savedSrcEnd;
-	position$1 = savedPosition;
-	srcStringStart = savedSrcStringStart;
-	srcStringEnd = savedSrcStringEnd;
-	srcString = savedSrcString;
-	referenceMap = savedReferenceMap;
-	bundledStrings$1 = savedBundledStrings;
-	src = savedSrc;
-	sequentialMode = savedSequentialMode;
-	currentStructures = savedStructures;
-	currentStructures.splice(0, currentStructures.length, ...savedStructuresContents);
-	currentUnpackr = savedPackr;
-	dataView = new DataView(src.buffer, src.byteOffset, src.byteLength);
-	return value;
+	let savedFragmentEnd = fragmentEnd;
+	fragmentEnd = 0;
+	try {
+		return callback();
+	} catch (error) {
+		// the callback decodes its own source (a stored structures blob, or an extension's embedded data), so a
+		// truncation there cannot be completed by more of the outer input; classifyIncomplete() clears the flag
+		if (error && typeof error == 'object')
+			nestedUnpackErrors.add(error);
+		throw error;
+	} finally {
+		srcEnd = savedSrcEnd;
+		position$1 = savedPosition;
+		srcStringStart = savedSrcStringStart;
+		srcStringEnd = savedSrcStringEnd;
+		srcString = savedSrcString;
+		referenceMap = savedReferenceMap;
+		bundledStrings$1 = savedBundledStrings;
+		arrayAllocationBudget = savedArrayAllocationBudget;
+		src = savedSrc;
+		sequentialMode = savedSequentialMode;
+		fragmentEnd = savedFragmentEnd;
+		currentStructures = savedStructures;
+		currentStructures.splice(0, currentStructures.length, ...savedStructuresContents);
+		currentUnpackr = savedPackr;
+		dataView = new DataView(src.buffer, src.byteOffset, src.byteLength);
+	}
 }
 function clearSource() {
 	src = null;
 	referenceMap = null;
 	currentStructures = null;
 }
+
+const builtinExtensions = currentExtensions.slice(0);
+const extensionGuards = [];
+
+function unframedExtensionError(type) {
+	return new Error('Extension type ' + type + ' read beyond its own data, so a value with it can not be unpacked from fragmented stream input');
+}
+// the structure scanner assumes an extension reads only its data, or the one value a read extension is given
+function guardRead(type, handler, receiver) {
+	return function(data, readAt) {
+		let start = position$1;
+		// an extension's data is read before it is called, so one in a later value starts past fragmentEnd
+		if (start > fragmentEnd)
+			return handler.apply(receiver || this, arguments);
+		let args = arguments;
+		if (typeof readAt === 'function') {
+			args = [data, (readPosition) => {
+				position$1 = readPosition;
+				try {
+					let value = read();
+					if (position$1 > start)
+						throw unframedExtensionError(type);
+					return value;
+				} finally {
+					position$1 = start;
+				}
+			}];
+		}
+		let value;
+		try {
+			value = handler.apply(receiver || this, args);
+		} catch (error) {
+			if (error && error.incomplete && !nestedUnpackErrors.has(error))
+				throw unframedExtensionError(type);
+			throw error;
+		}
+		if (position$1 !== start)
+			throw unframedExtensionError(type);
+		return value;
+	};
+}
+function guardExtension(type, extension) {
+	let guard = typeof extension === 'function' ? guardRead(type, extension) : Object.create(extension);
+	// defined rather than assigned, since a frozen extension's properties are read-only on its descendants
+	if (typeof extension.read === 'function')
+		Object.defineProperty(guard, 'read', { value: guardRead(type, extension.read, extension) });
+	if (extension.noBuffer)
+		Object.defineProperty(guard, 'noBuffer', { value: true });
+	return guard;
+}
+
+// the native extractor reads strings ahead to srcEnd, and fails on an incomplete value after the fragmented one
+function boundStrings(readString) {
+	return function(length) {
+		if (position$1 > fragmentEnd)
+			return readString(length);
+		let savedSrcEnd = srcEnd;
+		srcEnd = fragmentEnd;
+		try {
+			return readString(length);
+		} finally {
+			srcEnd = savedSrcEnd;
+		}
+	};
+}
+
+// Internal hooks for the streaming structure scanner (scan.js); not part of the public API.
+const _stream = {
+	// -1 for an unknown type, else how many values it reads after its data, with 2 for a string bundle
+	extensionFollows(type, fixext1) {
+		let extension = currentExtensions[type];
+		if (!extension)
+			return -1;
+		if (extension === builtinExtensions[type])
+			return type === 0x62 ? 2 : (type === 0x65 || type === 0x69 || type === 0x73 || type === 0x78) ? 1 : 0;
+		return fixext1 && extension.read ? 1 : 0;
+	},
+	isCustomExtension(type) {
+		let extension = currentExtensions[type];
+		return extension !== undefined && extension !== builtinExtensions[type];
+	},
+	countKeys(unpackr, bytes) {
+		let isolated = Object.create(unpackr);
+		if (unpackr.getStructures) {
+			isolated.getStructures = () => { throw new Error('Structures not loaded'); };
+		}
+		if (unpackr.structures) {
+			// assigned rather than sliced, to include negative ids
+			let structures = isolated.structures = Object.assign([], unpackr.structures);
+			structures.restoreStructures = null;
+			structures.sharedLength = structures.length;
+		}
+		return isolated.unpack(bytes).map(asSafeString).length;
+	},
+	unpackFragmented(unpackr, source, end, extensionTypes) {
+		let guarded = [];
+		let readers = isNativeAccelerationEnabled;
+		try {
+			for (let type of extensionTypes) {
+				let extension = currentExtensions[type];
+				let cached = extensionGuards[type];
+				if (!cached || cached.extension !== extension || cached.read !== extension.read || cached.noBuffer !== extension.noBuffer) {
+					cached = extensionGuards[type] = { extension, read: extension.read, noBuffer: extension.noBuffer,
+						guard: guardExtension(type, extension) };
+				}
+				guarded.push(type, extension, cached.guard);
+				currentExtensions[type] = cached.guard;
+			}
+			if (readers) ;
+			fragmentEnd = end;
+			return unpackr.unpackMultiple(source);
+		} finally {
+			fragmentEnd = 0;
+			for (let i = 0; i < guarded.length; i += 3) {
+				if (currentExtensions[guarded[i]] === guarded[i + 2])
+					currentExtensions[guarded[i]] = guarded[i + 1];
+			}
+		}
+	}
+};
 
 function addExtension$1(extension) {
 	if (extension.unpack)
@@ -1200,6 +1427,7 @@ let targetView;
 let position = 0;
 let safeEnd;
 let bundledStrings = null;
+let packing = false;
 const MAX_BUNDLE_SIZE = 0x5500; // maximum characters such that the encoded bytes fits in 16 bits.
 const hasNonLatin = /[\u0080-\uFFFF]/;
 const RECORD_SYMBOL = Symbol('record-id');
@@ -1246,8 +1474,14 @@ class Packr extends Unpackr {
 		let recordIdsToRemove = [];
 		let transitionsCount = 0;
 		let serializationsSinceTransitionRebuild = 0;
+		let instancePacking = false;
+		let reentrantDepth = 0;
+		let pendingNestedStructures = null;
 
 		this.pack = this.encode = function(value, encodeOptions) {
+			if (packing) {
+				return saveState(value, encodeOptions);
+			}
 			if (!target) {
 				target = new ByteArrayAllocate(8192);
 				targetView = target.dataView || (target.dataView = new DataView(target.buffer, 0, 8192));
@@ -1281,37 +1515,27 @@ class Packr extends Unpackr {
 				}
 				if (!structures.transitions) {
 					// rebuild our structure transitions
-					structures.transitions = Object.create(null);
-					for (let i = 0; i < sharedLength; i++) {
-						let keys = structures[i];
-						if (!keys)
-							continue;
-						let nextTransition, transition = structures.transitions;
-						for (let j = 0, l = keys.length; j < l; j++) {
-							let key = keys[j];
-							nextTransition = transition[key];
-							if (!nextTransition) {
-								nextTransition = transition[key] = Object.create(null);
-							}
-							transition = nextTransition;
-						}
-						transition[RECORD_SYMBOL] = i + 0x40;
-					}
-					this.lastNamedStructuresLength = sharedLength;
+					rebuildTransitions(reentrantDepth && packr.saveStructures ? Math.min(sharedLength, packr.lastNamedStructuresLength || 0) : sharedLength);
+					if (!reentrantDepth)
+						packr.lastNamedStructuresLength = sharedLength;
 				}
-				if (!isSequential) {
+				if (!isSequential || !(structures.nextId >= sharedLength + 0x40)) {
 					structures.nextId = sharedLength + 0x40;
 				}
 			}
 			if (hasSharedUpdate)
 				hasSharedUpdate = false;
+			if (!reentrantDepth && pendingNestedStructures)
+				pendingNestedStructures = null;
 			let encodingError;
+			packing = true;
+			instancePacking = true;
 			try {
-				if (packr._writeStruct && value && typeof value === 'object') {
+				if (packr._writeStruct && !(reentrantDepth && packr.saveStructures) && value && typeof value === 'object') {
 					if (value.constructor === Object) writeStruct(value); // simple object
 					else if (value.constructor !== Map && !Array.isArray(value) && !extensionClasses.some(extClass => value instanceof extClass)) {
 						// allow user classes, if they don't need special handling (but do use toJSON if available)
-						writeStruct(value.toJSON ? value.toJSON() : value);
+						writeStruct(packr.useToJSON !== false && value.toJSON ? value.toJSON() : value);
 					} else pack(value);
 				} else
 					pack(value);
@@ -1364,36 +1588,260 @@ class Packr extends Unpackr {
 				encodingError = error;
 				throw error;
 			} finally {
+				instancePacking = false;
 				if (structures) {
 					resetStructures();
-					if (hasSharedUpdate && packr.saveStructures) {
+					if (pendingNestedStructures && !reentrantDepth) {
+						let toPromote = pendingNestedStructures;
+						pendingNestedStructures = null;
+						if (!encodingError && packr.saveStructures) {
+							let sharedLength = structures.sharedLength || 0;
+							if (!structures.transitions)
+								rebuildTransitions(sharedLength);
+							for (let i = 0, l = toPromote.length; i < l && sharedLength < maxSharedStructures; i++) {
+								let keys = toPromote[i];
+								let nextTransition, transition = structures.transitions;
+								for (let j = 0, kl = keys.length; j < kl; j++) {
+									let key = keys[j];
+									nextTransition = transition[key];
+									if (!nextTransition)
+										nextTransition = transition[key] = Object.create(null);
+									transition = nextTransition;
+								}
+								if (!transition[RECORD_SYMBOL]) {
+									let recordId = sharedLength + 0x40;
+									keys.highByte = recordId >= 0x60 && useTwoByteRecords ? (recordId - 0x60) >> 5 : -1;
+									keys.isShared = true;
+									transition[RECORD_SYMBOL] = recordId;
+									transition.__keys__ = keys;
+									structures[sharedLength++] = keys;
+									structures.sharedLength = sharedLength;
+									hasSharedUpdate = true;
+								}
+							}
+							if (!isSequential || !(structures.nextId >= sharedLength + 0x40))
+								structures.nextId = sharedLength + 0x40;
+						}
+					}
+					if (hasSharedUpdate && !reentrantDepth && packr.saveStructures) {
 						let sharedLength = structures.sharedLength || 0;
 						// we can't rely on start/end with REUSE_BUFFER_MODE since they will (probably) change when we save
 						let returnBuffer = target.subarray(start, position);
-						let newSharedData = (packr._prepareStructures || prepareStructures)(structures, packr);
-						if (!encodingError) { // TODO: If there is an encoding error, should make the structures as uninitialized so they get rebuilt next time
-							if (packr.saveStructures(newSharedData, newSharedData.isCompatible) === false) {
-								// The save was declined (a concurrent writer updated the shared structures,
-								// or the store transaction did not durably commit). Our in-memory
-								// structures + transition trie may now reference record ids that were
-								// never persisted; re-packing as-is would re-emit the same record pointing
-								// at an unpersisted structure (-> "Record id is not defined" on decode).
-								// Mark structures uninitialized so the re-pack reloads durable structures
-								// via getStructures, rebuilds the transition trie, and re-mints + re-saves.
-								structures.uninitialized = true;
-								return packr.pack(value, encodeOptions);
+						if (!encodingError) {
+							let saveSucceeded = false;
+							try {
+								let newSharedData = (packr._prepareStructures || prepareStructures)(structures, packr);
+								if (packr.saveStructures(newSharedData, newSharedData.isCompatible) === false) {
+									// The save was declined (a concurrent writer updated the shared structures,
+									// or the store transaction did not durably commit). Our in-memory
+									// structures + transition trie may now reference record ids that were
+									// never persisted; re-packing as-is would re-emit the same record pointing
+									// at an unpersisted structure (-> "Record id is not defined" on decode).
+									// Mark structures uninitialized so the re-pack reloads durable structures
+									// via getStructures, rebuilds the transition trie, and re-mints + re-saves.
+									structures.uninitialized = true;
+									saveSucceeded = true;
+									packing = false;
+									return packr.pack(value, encodeOptions);
+								}
+								saveSucceeded = true;
+							} finally {
+								packing = false;
+								if (!saveSucceeded) {
+									structures = packr.structures;
+									if (packr.getStructures)
+										structures.uninitialized = true;
+									structures.length = structures.sharedLength = packr.lastNamedStructuresLength || 0;
+									structures.transitions = null;
+								}
 							}
 							packr.lastNamedStructuresLength = sharedLength;
 							// don't keep large buffers around
 							if (target.length > 0x40000000) target = null;
 							return returnBuffer;
 						}
+						if (packr.getStructures)
+							structures.uninitialized = true;
+						structures.length = structures.sharedLength = packr.lastNamedStructuresLength || 0;
+						structures.transitions = null;
 					}
 				}
+				packing = false;
 				// don't keep large buffers around, they take too much memory and cause problems (limit at 1GB)
 				if (target.length > 0x40000000) target = null;
 				if (encodeOptions & RESET_BUFFER_MODE)
 					position = start;
+			}
+		};
+		const rebuildTransitions = (sharedLength) => {
+			structures.transitions = Object.create(null);
+			for (let i = 0; i < sharedLength; i++) {
+				let keys = structures[i];
+				if (!keys)
+					continue;
+				let nextTransition, transition = structures.transitions;
+				for (let j = 0, l = keys.length; j < l; j++) {
+					let key = keys[j];
+					nextTransition = transition[key];
+					if (!nextTransition) {
+						nextTransition = transition[key] = Object.create(null);
+					}
+					transition = nextTransition;
+				}
+				transition[RECORD_SYMBOL] = i + 0x40;
+			}
+		};
+		const saveState = (value, encodeOptions) => {
+			let savedTarget = target;
+			let savedTargetView = targetView;
+			let savedPosition = position;
+			let savedSafeEnd = safeEnd;
+			let savedBundledStrings = bundledStrings;
+			let savedStart = start;
+			let savedReferenceMap = referenceMap;
+			let savedHasSharedUpdate = hasSharedUpdate;
+			let wasInstancePacking = instancePacking;
+			let savedStructures, savedTransitions, savedNextId, savedNextOwnId, savedRecordIdsToRemove, savedRecordIds, savedOwnStructures, savedSharedLength, savedLastNamedLength, savedUnsavedShared, savedTransitionsCount, savedPendingNestedLen;
+			let nestedSucceeded = false;
+			if (wasInstancePacking) {
+				savedPendingNestedLen = pendingNestedStructures ? pendingNestedStructures.length : 0;
+				reentrantDepth++;
+			}
+			try {
+				if (wasInstancePacking && structures) {
+					savedStructures = structures;
+					savedTransitions = structures.transitions;
+					savedNextId = structures.nextId;
+					savedNextOwnId = structures.nextOwnId;
+					savedLastNamedLength = packr.lastNamedStructuresLength;
+					savedSharedLength = structures.sharedLength || 0;
+					savedOwnStructures = structures.slice(savedSharedLength);
+					savedRecordIdsToRemove = recordIdsToRemove;
+					savedRecordIds = [];
+					for (let i = 0, l = recordIdsToRemove.length; i < l; i++) {
+						let transition = recordIdsToRemove[i];
+						let recordId = transition[RECORD_SYMBOL];
+						savedRecordIds[i] = recordId;
+						transition[RECORD_SYMBOL] = 0;
+						if (recordId >= savedSharedLength + 0x40 && transition.__keys__)
+							savedOwnStructures[recordId - savedSharedLength - 0x40] = transition.__keys__;
+					}
+					recordIdsToRemove = [];
+					if (savedHasSharedUpdate && packr.saveStructures && savedTransitions) {
+						savedUnsavedShared = [];
+						for (let i = savedLastNamedLength || 0; i < savedSharedLength; i++) {
+							let keys = structures[i];
+							if (!keys)
+								continue;
+							let transition = savedTransitions;
+							for (let j = 0, l = keys.length; j < l && transition; j++) {
+								transition = transition[keys[j]];
+							}
+							if (transition && transition[RECORD_SYMBOL] === i + 0x40) {
+								savedUnsavedShared.push(transition, i + 0x40, transition.__keys__);
+								transition[RECORD_SYMBOL] = 0;
+								transition.__keys__ = null;
+							}
+						}
+					}
+					structures.length = savedSharedLength;
+					structures.nextId = savedSharedLength + 0x40;
+					structures.nextOwnId = undefined;
+					savedTransitionsCount = transitionsCount;
+					transitionsCount = 0;
+				}
+				target = null;
+				packing = false;
+				instancePacking = false;
+				let result = packr.pack(value, encodeOptions);
+				nestedSucceeded = true;
+				return result;
+			} finally {
+				if (!nestedSucceeded && wasInstancePacking && pendingNestedStructures)
+					pendingNestedStructures.length = savedPendingNestedLen;
+				packing = true;
+				instancePacking = wasInstancePacking;
+				target = savedTarget;
+				targetView = savedTargetView;
+				position = savedPosition;
+				safeEnd = savedSafeEnd;
+				bundledStrings = savedBundledStrings;
+				start = savedStart;
+				referenceMap = savedReferenceMap;
+				if (wasInstancePacking) {
+					reentrantDepth--;
+					hasSharedUpdate = savedHasSharedUpdate || hasSharedUpdate;
+					structures = packr.structures;
+					if (structures && savedOwnStructures) {
+						if (recordIdsToRemove !== savedRecordIdsToRemove) {
+							for (let i = 0, l = recordIdsToRemove.length; i < l; i++) {
+								recordIdsToRemove[i][RECORD_SYMBOL] = 0;
+							}
+						}
+						let currentSharedLength = structures.sharedLength || 0;
+						if (structures !== savedStructures) {
+							if (savedHasSharedUpdate || savedOwnStructures.length > 0) {
+								for (let i = 0; i < savedSharedLength; i++) {
+									if (savedStructures[i] !== undefined)
+										structures[i] = savedStructures[i];
+								}
+								currentSharedLength = structures.sharedLength = structures.length = savedSharedLength;
+								packr.lastNamedStructuresLength = savedLastNamedLength;
+							} else if (!reentrantDepth && !hasSharedUpdate) {
+								packr.lastNamedStructuresLength = currentSharedLength;
+							}
+						}
+						structures.length = Math.max(currentSharedLength, savedSharedLength + savedOwnStructures.length);
+						for (let i = Math.max(0, currentSharedLength - savedSharedLength), l = savedOwnStructures.length; i < l; i++) {
+							if (savedOwnStructures[i] !== undefined)
+								structures[savedSharedLength + i] = savedOwnStructures[i];
+						}
+						if (structures.transitions !== savedTransitions || structures !== savedStructures) {
+							if (structures === savedStructures && !structures.transitions && currentSharedLength === savedSharedLength) {
+								structures.transitions = savedTransitions;
+							} else {
+								rebuildTransitions(reentrantDepth && packr.saveStructures ? Math.min(currentSharedLength, packr.lastNamedStructuresLength || 0) : currentSharedLength);
+								savedUnsavedShared = null;
+								savedRecordIdsToRemove = [];
+								savedRecordIds = [];
+								for (let i = Math.max(0, currentSharedLength - savedSharedLength), l = savedOwnStructures.length; i < l; i++) {
+									let keys = savedOwnStructures[i];
+									if (!keys)
+										continue;
+									let nextTransition, transition = structures.transitions;
+									for (let j = 0, kl = keys.length; j < kl; j++) {
+										let key = keys[j];
+										nextTransition = transition[key];
+										if (!nextTransition)
+											nextTransition = transition[key] = Object.create(null);
+										transition = nextTransition;
+									}
+									if (!transition[RECORD_SYMBOL]) {
+										savedRecordIdsToRemove.push(transition);
+										savedRecordIds.push(savedSharedLength + i + 0x40);
+									}
+								}
+							}
+						}
+						if (savedUnsavedShared) {
+							for (let i = 0, l = savedUnsavedShared.length; i < l; i += 3) {
+								savedUnsavedShared[i][RECORD_SYMBOL] = savedUnsavedShared[i + 1];
+								savedUnsavedShared[i].__keys__ = savedUnsavedShared[i + 2];
+							}
+						}
+						recordIdsToRemove = savedRecordIdsToRemove;
+						for (let i = 0, l = savedRecordIds.length; i < l; i++) {
+							if (!recordIdsToRemove[i][RECORD_SYMBOL])
+								recordIdsToRemove[i][RECORD_SYMBOL] = savedRecordIds[i];
+						}
+						structures.nextId = !(savedNextId >= currentSharedLength + 0x40) ? currentSharedLength + 0x40 : savedNextId;
+						structures.nextOwnId = savedNextOwnId;
+						if (savedTransitionsCount !== undefined)
+							transitionsCount += savedTransitionsCount;
+					}
+				} else {
+					hasSharedUpdate = savedHasSharedUpdate;
+				}
 			}
 		};
 		const resetStructures = () => {
@@ -1402,7 +1850,7 @@ class Packr extends Unpackr {
 			let sharedLength = structures.sharedLength || 0;
 			if (structures.length > sharedLength && !isSequential)
 				structures.length = sharedLength;
-			if (transitionsCount > 10000) {
+			if (transitionsCount > 10000 && !reentrantDepth) {
 				// force a rebuild occasionally after a lot of transitions so it can get cleaned up
 				structures.transitions = null;
 				serializationsSinceTransitionRebuild = 0;
@@ -1508,6 +1956,13 @@ class Packr extends Unpackr {
 							target[strPosition++] = c1 >> 12 & 0x3f | 0x80;
 							target[strPosition++] = c1 >> 6 & 0x3f | 0x80;
 							target[strPosition++] = c1 & 0x3f | 0x80;
+						} else if ((c1 & 0xf800) === 0xd800) {
+							// A lone surrogate cannot be encoded in UTF-8. The standard encoder
+							// (and TextEncoder) writes U+FFFD for it; do the same here so the
+							// bytes do not depend on the string length.
+							target[strPosition++] = 0xef;
+							target[strPosition++] = 0xbf;
+							target[strPosition++] = 0xbd;
 						} else {
 							target[strPosition++] = c1 >> 12 | 0xe0;
 							target[strPosition++] = c1 >> 6 & 0x3f | 0x80;
@@ -1641,6 +2096,25 @@ class Packr extends Unpackr {
 						for (let i = 0, l = extensions.length; i < l; i++) {
 							let extensionClass = extensionClasses[i];
 							if (value instanceof extensionClass) {
+								// A toJSON that no built-in provides is a user hook, and plain objects
+								// and Map subclasses are already serialized through it. Subclasses of
+								// Set, Error, RegExp and ArrayBuffer match their extension class here,
+								// so without this their hook was skipped and their own fields were
+								// written instead. Date has a built-in toJSON and is serialized with the
+								// timestamp extension, so it keeps the extension. Byte views (Buffer,
+								// typed arrays, DataView) always keep the byte extension: a Buffer
+								// polyfill (the buffer package, for browsers) has a toJSON of its own,
+								// not the global Buffer's, so comparing toJSON functions misses it and
+								// it would be written as {type, data}. Instances of the extension class
+								// itself skip the lookup, which keeps packing plain Dates and Sets fast.
+								// An extension registered with addExtension is an explicit choice of
+								// encoding for that class and its subclasses, so it always wins over
+								// toJSON; addExtension prepends, so the built-ins are the last entries.
+								if (value.constructor !== extensionClass && i >= l - builtInExtensionCount &&
+										packr.useToJSON !== false && value.toJSON !== undefined &&
+										value.toJSON !== dateToJSON && !ArrayBuffer.isView(value)) {
+									break; // fall through to the generic toJSON handling below
+								}
 								let extension = extensions[i];
 								if (extension.write) {
 									if (extension.type) {
@@ -1663,6 +2137,7 @@ class Packr extends Unpackr {
 								let currentTarget = target;
 								let currentTargetView = targetView;
 								let currentPosition = position;
+								let currentBundledStrings = bundledStrings;
 								target = null;
 								let result;
 								try {
@@ -1683,6 +2158,7 @@ class Packr extends Unpackr {
 										target = currentTarget;
 										targetView = currentTargetView;
 										position = currentPosition;
+										bundledStrings = currentBundledStrings;
 										safeEnd = target.length - 10;
 									}
 								}
@@ -1699,7 +2175,7 @@ class Packr extends Unpackr {
 							packArray(value);
 						} else {
 							// use this as an alternate mechanism for expressing how to serialize
-							if (value.toJSON) {
+							if (packr.useToJSON !== false && value.toJSON) {
 								const json = value.toJSON();
 								// if for some reason value.toJSON returns itself it'll loop forever
 								if (json !== value)
@@ -1857,7 +2333,7 @@ class Packr extends Unpackr {
 		};
 
 		const writeRecord = this.useRecords === false ? writePlainObject :
-		(options.progressiveRecords && !useTwoByteRecords) ?  // this is about 2% faster for highly stable structures, since it only requires one for-in loop (but much more expensive when new structure needs to be written)
+		(options.progressiveRecords && !useTwoByteRecords && maxOwnStructures > 0) ?  // this is about 2% faster for highly stable structures, since it only requires one for-in loop (but much more expensive when new structure needs to be written)
 		(object) => {
 			let nextTransition, transition = structures.transitions || (structures.transitions = Object.create(null));
 			let objectOffset = position++ - start;
@@ -1920,8 +2396,8 @@ class Packr extends Unpackr {
 					target[position++] = recordId >> 5;
 				} else
 					target[position++] = recordId;
-			} else {
-				newRecord(transition, transition.__keys__ || Object.keys(object), newTransitions);
+			} else if (newRecord(transition, transition.__keys__ || Object.keys(object), newTransitions) === false) {
+				return writePlainObject(object);
 			}
 			// now write the values
 			for (let key in object)
@@ -1981,14 +2457,21 @@ class Packr extends Unpackr {
 			let recordId = structures.nextId;
 			if (!recordId)
 				recordId = 0x40;
-			if (recordId < sharedLimitId && this.shouldShareStructure && !this.shouldShareStructure(keys)) {
+			if (recordId < sharedLimitId && ((reentrantDepth && this.saveStructures) || (this.shouldShareStructure && !this.shouldShareStructure(keys)))) {
+				if (reentrantDepth && this.saveStructures && !(this.shouldShareStructure && !this.shouldShareStructure(keys)))
+					(pendingNestedStructures || (pendingNestedStructures = [])).push(keys);
+				if (!maxOwnStructures)
+					return false;
 				recordId = structures.nextOwnId;
 				if (!(recordId < maxStructureId))
 					recordId = sharedLimitId;
 				structures.nextOwnId = recordId + 1;
 			} else {
-				if (recordId >= maxStructureId)// cycle back around
+				if (recordId >= maxStructureId) {// cycle back around
+					if (!maxOwnStructures)
+						return false;
 					recordId = sharedLimitId;
+				}
 				structures.nextId = recordId + 1;
 			}
 			let highByte = keys.highByte = recordId >= 0x60 && useTwoByteRecords ? (recordId - 0x60) >> 5 : -1;
@@ -2072,13 +2555,17 @@ class Packr extends Unpackr {
 		return position;
 	}
 	clearSharedData() {
-		if (this.structures)
+		if (this.structures) {
 			this.structures = [];
+			this.lastNamedStructuresLength = 0;
+		}
 		if (this.typedStructs)
 			this.typedStructs = [];
 	}
 }
 
+// toJSON implementation that belongs to a built-in msgpackr serializes with an extension
+const dateToJSON = Date.prototype.toJSON;
 extensionClasses = [ Date, Set, Error, RegExp, ArrayBuffer, Object.getPrototypeOf(Uint8Array.prototype).constructor /*TypedArray*/, DataView, C1Type ];
 extensions = [{
 	pack(date, allocateForWrite, pack) {
@@ -2089,12 +2576,12 @@ extensions = [{
 			target[position++] = 0xd6;
 			target[position++] = 0xff;
 			targetView.setUint32(position, seconds);
-		} else if (seconds > 0 && seconds < 0x100000000) {
+		} else if (seconds > 0 && seconds < 0x400000000) {
 			// Timestamp 64
 			let { target, targetView, position} = allocateForWrite(10);
 			target[position++] = 0xd7;
 			target[position++] = 0xff;
-			targetView.setUint32(position, date.getMilliseconds() * 4000000 + ((seconds / 1000 / 0x100000000) >> 0));
+			targetView.setUint32(position, date.getMilliseconds() * 4000000 + ((seconds / 0x100000000) >> 0));
 			targetView.setUint32(position + 4, seconds);
 		} else if (isNaN(seconds)) {
 			if (this.onInvalidDate) {
@@ -2139,7 +2626,14 @@ extensions = [{
 			target[position++] = 0x65; // 'e' for error
 			target[position++] = 0;
 		}
-		pack([ error.name, error.message, error.cause ]);
+		let errorData = [error.name, error.message, error.cause];
+		// AggregateError's first constructor argument is the iterable of errors, not a message, so
+		// the flat [name, message, cause] shape cannot rebuild one: the unpacker would pass the
+		// message as the iterable and the options object as the message. Carry the errors too.
+		if (typeof AggregateError === 'function' && error instanceof AggregateError) {
+			errorData.push(error.errors);
+		}
+		pack(errorData);
 	}
 }, {
 	pack(regex, allocateForWrite, pack) {
@@ -2156,7 +2650,7 @@ extensions = [{
 		if (this.moreTypes)
 			writeExtBuffer(arrayBuffer, 0x10, allocateForWrite);
 		else
-			writeBuffer(hasNodeBuffer ? Buffer.from(arrayBuffer) : new Uint8Array(arrayBuffer), allocateForWrite);
+			writeBuffer(arrayBuffer, allocateForWrite);
 	}
 }, {
 	pack(typedArray, allocateForWrite) {
@@ -2171,7 +2665,7 @@ extensions = [{
 		if (this.moreTypes)
 			writeExtBuffer(arrayBuffer, 0x11, allocateForWrite);
 		else
-			writeBuffer(hasNodeBuffer ? Buffer.from(arrayBuffer) : new Uint8Array(arrayBuffer), allocateForWrite);
+			writeBuffer(arrayBuffer, allocateForWrite);
 	}
 }, {
 	pack(c1, allocateForWrite) { // specific 0xC1 object
@@ -2179,6 +2673,7 @@ extensions = [{
 		target[position] = 0xc1;
 	}
 }];
+const builtInExtensionCount = extensions.length;
 
 function writeExtBuffer(typedArray, type, allocateForWrite, encode) {
 	let length = typedArray.byteLength;
@@ -2203,6 +2698,10 @@ function writeExtBuffer(typedArray, type, allocateForWrite, encode) {
 	target.set(new Uint8Array(typedArray.buffer, typedArray.byteOffset, typedArray.byteLength), position);
 }
 function writeBuffer(buffer, allocateForWrite) {
+	// `target.set` copies element-wise and ignores an ArrayBuffer, so anything but a byte array is
+	// re-viewed as the bytes it spans (Buffers and Uint8Arrays skip the allocation)
+	if (buffer.BYTES_PER_ELEMENT !== 1)
+		buffer = buffer.buffer ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength) : new Uint8Array(buffer);
 	let length = buffer.byteLength;
 	var target, position;
 	if (length < 0x100) {
@@ -2331,6 +2830,284 @@ const REUSE_BUFFER_MODE = 512;
 const RESET_BUFFER_MODE = 1024;
 const RESERVE_START_SPACE = 2048;
 
+const ITEMS = 0;
+const DEFINITION = 1;
+const BUNDLE = 2;
+const MAX_DEPTH = 16384;
+const UNLOADED = {};
+
+/**
+ * Finds where an incomplete MessagePack value ends without constructing it, resuming as more bytes arrive, so a
+ * value split across many chunks is scanned once and unpacked once. Positions are relative to the start of the
+ * value. A value it can not frame (an unknown extension, an undefined record id, a malformed bundle, keys it can not
+ * count) is marked unframeable, and is unpacked again as each chunk arrives, as before scanning.
+ */
+class StructureScanner {
+	constructor(unpackr) {
+		this.unpackr = unpackr;
+		this.frames = [];
+		this.records = new Map();
+		this.extensions = new Set();
+		this.reset();
+	}
+
+	reset() {
+		this.position = 0;
+		this.depth = 0;
+		this.neededLength = 0;
+		this.postBundlePosition = 0;
+		this.bundled = false; // after a bundle, 0xc1 is followed by a string length, as in read()
+		this.headers = 0;
+		this.unframeable = false;
+		this.records.clear();
+		this.extensions.clear();
+		this.push(ITEMS, 1);
+	}
+
+	push(kind, remaining) {
+		if (this.depth === MAX_DEPTH) throw new RangeError('Maximum MessagePack nesting depth exceeded');
+		const frame = this.frames[this.depth] || (this.frames[this.depth] = {});
+		frame.kind = kind;
+		frame.remaining = remaining;
+		frame.stage = 0;
+		this.depth++;
+		return frame;
+	}
+
+	need(length) {
+		this.neededLength = length;
+		return false;
+	}
+
+	invalid(end) {
+		this.depth = 0;
+		this.postBundlePosition = 0;
+		this.position = end;
+		this.unframeable = true;
+		return true;
+	}
+
+	structure(id) {
+		const record = this.records.get(id);
+		if (record) return record;
+		const unpackr = this.unpackr;
+		const structure = unpackr.structures && unpackr.structures[id];
+		// what getStructures returns can depend on when it is called, so it is left to read() to call it, in order
+		return !structure && unpackr.getStructures ? UNLOADED : structure;
+	}
+
+	scan(source, end) {
+		while (this.depth) {
+			if (this.position > end) return this.need(this.position);
+			const frame = this.frames[this.depth - 1];
+			if (frame.kind === ITEMS) {
+				if (frame.remaining === 0) this.depth--;
+				else if (!this.item(source, end, frame)) return false;
+			} else if (frame.kind === DEFINITION) {
+				if (!this.definition(source, end, frame)) return false;
+			} else if (!this.bundle(source, end, frame)) return false;
+		}
+		if (this.postBundlePosition) this.position = this.postBundlePosition;
+		if (this.frames.length > 256) this.frames.length = 256;
+		return true;
+	}
+
+	item(source, end, frame) {
+		const start = this.position;
+		if (start >= end) return this.need(start + 1);
+		const token = source[start];
+		let size = 1;
+		let length = 0;
+		let items = 0;
+		let extension = -1;
+		if (token < 0xc0) {
+			if (token < 0x80) {
+				if (token >= 0x40) {
+					const firstId = token & 0x3f;
+					let structure = this.structure(firstId);
+					if (structure === UNLOADED) return this.invalid(end);
+					if (structure) {
+						let position = start + 1;
+						while (structure.highByte === 0) {
+							if (position >= end) return this.need(position + 1);
+							const highByte = source[position++];
+							if (highByte === 0) break;
+							structure = this.structure(firstId < 32 ? -(firstId + (highByte << 5)) : firstId + (highByte << 5));
+							if (!structure || structure === UNLOADED) return this.invalid(end);
+						}
+						this.position = position;
+						this.headers++;
+						frame.remaining--;
+						if (structure.length) this.push(ITEMS, structure.length);
+						return true;
+					}
+				}
+			} else if (token < 0x90) items = (token - 0x80) * 2;
+			else if (token < 0xa0) items = token - 0x90;
+			else length = token - 0xa0;
+		} else if (token < 0xe0) {
+			switch (token) {
+				case 0xc1: if (this.bundled) items = 1; break;
+				case 0xc4: case 0xcc: case 0xd0: case 0xd9: size = 2; break;
+				case 0xc5: case 0xc7: case 0xcd: case 0xd1: case 0xda: case 0xdc: case 0xde: size = 3; break;
+				case 0xc8: size = 4; break;
+				case 0xc6: case 0xca: case 0xce: case 0xd2: case 0xdb: case 0xdd: case 0xdf: size = 5; break;
+				case 0xc9: size = 6; break;
+				case 0xcb: case 0xcf: case 0xd3: size = 9; break;
+				case 0xd4: case 0xd5: case 0xd6: case 0xd7: case 0xd8: size = 2; break;
+			}
+			if (start + size > end) return this.need(start + size);
+			switch (token) {
+				case 0xc4: case 0xd9: length = source[start + 1]; break;
+				case 0xc5: case 0xda: length = (source[start + 1] << 8) | source[start + 2]; break;
+				case 0xc6: case 0xdb: length = readUint32(source, start + 1); break;
+				case 0xc7: length = source[start + 1]; break;
+				case 0xc8: length = (source[start + 1] << 8) | source[start + 2]; break;
+				case 0xc9: length = readUint32(source, start + 1); break;
+				case 0xd4: length = 1; break;
+				case 0xd5: length = 2; break;
+				case 0xd6: length = 4; break;
+				case 0xd7: length = 8; break;
+				case 0xd8: length = 16; break;
+				case 0xdc: items = (source[start + 1] << 8) | source[start + 2]; break;
+				case 0xdd: items = readUint32(source, start + 1); break;
+				case 0xde: items = ((source[start + 1] << 8) | source[start + 2]) * 2; break;
+				case 0xdf: items = readUint32(source, start + 1) * 2; break;
+			}
+			if (token >= 0xc7 && token <= 0xc9 || token >= 0xd4 && token <= 0xd8) {
+				extension = source[start + size - 1];
+				if (extension === 0x72 && (token === 0xd4 || token === 0xd5)) {
+					if (start + size + length > end) return this.need(start + size + length);
+					const firstId = source[start + 2] & 0x3f;
+					const highByte = token === 0xd5 ? source[start + 3] : undefined;
+					this.position = start + size + length;
+					this.headers++;
+					frame.remaining--;
+					const definition = this.push(DEFINITION, 0);
+					definition.id = highByte === undefined ? firstId :
+						firstId < 32 ? -((highByte << 5) + firstId) : (highByte << 5) + firstId;
+					definition.highByte = highByte;
+					return true;
+				}
+			}
+		}
+		const dataStart = start + size;
+		if (extension >= 0) {
+			const follows = _stream.extensionFollows(extension, token === 0xd4);
+			if (_stream.isCustomExtension(extension)) this.extensions.add(extension);
+			if (follows < 0 || follows === 2 && length < 4) {
+				// unpack reads the data before it fails
+				if (dataStart + length > end) return this.need(dataStart + length);
+				return this.invalid(end);
+			}
+			if (follows === 2) {
+				// the data holds the offset of the bundle's two strings
+				if (dataStart + length > end) return this.need(dataStart + length);
+				const bundle = this.push(BUNDLE, 2);
+				bundle.target = dataStart + ((source[dataStart] << 24) + (source[dataStart + 1] << 16) +
+					(source[dataStart + 2] << 8) + source[dataStart + 3]);
+				bundle.resume = dataStart + length;
+				frame.remaining--;
+			} else {
+				frame.remaining--;
+				if (follows) this.push(ITEMS, 1);
+			}
+		} else {
+			frame.remaining--;
+			if (items) this.push(ITEMS, items);
+		}
+		this.position = dataStart + length;
+		this.headers++;
+		return true;
+	}
+
+	definition(source, end, frame) {
+		if (frame.stage === 0) {
+			let position = this.position;
+			if (position >= end) return this.need(position + 1);
+			const token = source[position];
+			let count;
+			if (token >= 0x90 && token < 0xa0) {
+				count = token - 0x90;
+				position++;
+			} else if (token === 0xdc) {
+				if (position + 3 > end) return this.need(position + 3);
+				count = (source[position + 1] << 8) | source[position + 2];
+				position += 3;
+			} else if (token === 0xdd) {
+				if (position + 5 > end) return this.need(position + 5);
+				count = readUint32(source, position + 1);
+				position += 5;
+			} else {
+				frame.schemaStart = position;
+				frame.priorExtensions = this.extensions.size;
+				frame.stage = 2;
+				this.push(ITEMS, 1);
+				return true;
+			}
+			this.position = position;
+			this.headers++;
+			frame.length = count;
+			frame.stage = 1;
+			if (count) this.push(ITEMS, count);
+			return true;
+		}
+		let length = frame.length;
+		if (frame.stage === 2) {
+			// unpacked alone, the keys' bytes can not see definitions, bundled strings or custom extension effects earlier
+			// in this value
+			if (this.records.size || this.bundled || frame.priorExtensions) return this.invalid(end);
+			try {
+				length = _stream.countKeys(this.unpackr, source.subarray(frame.schemaStart, this.position));
+			} catch (error) {
+				return this.invalid(end);
+			}
+		}
+		this.records.set(frame.id, { length, highByte: frame.highByte });
+		frame.kind = ITEMS;
+		frame.remaining = length;
+		return true;
+	}
+
+	bundle(source, end, frame) {
+		if (frame.stage === 0) {
+			if (frame.target < 0) return this.invalid(end);
+			frame.stage = 1;
+			this.position = frame.target;
+			return true;
+		}
+		if (frame.remaining) {
+			const start = this.position;
+			if (start >= end) return this.need(start + 1);
+			const token = source[start];
+			let size = 1, length;
+			if (token >= 0xa0 && token < 0xc0) length = token - 0xa0;
+			else if (token === 0xd9) size = 2;
+			else if (token === 0xda) size = 3;
+			else if (token === 0xdb) size = 5;
+			else return this.invalid(end);
+			if (start + size > end) return this.need(start + size);
+			if (token === 0xd9) length = source[start + 1];
+			else if (token === 0xda) length = (source[start + 1] << 8) | source[start + 2];
+			else if (token === 0xdb) length = readUint32(source, start + 1);
+			this.position = start + size + length;
+			this.headers++;
+			frame.remaining--;
+			return true;
+		}
+		this.postBundlePosition = this.position;
+		this.position = frame.resume;
+		this.bundled = true;
+		frame.kind = ITEMS;
+		frame.remaining = 1;
+		return true;
+	}
+}
+
+function readUint32(source, position) {
+	return source[position] * 0x1000000 + ((source[position + 1] << 16) | (source[position + 2] << 8) | source[position + 3]);
+}
+
 /**
  * Given an Iterable first argument, returns an Iterable where each value is packed as a Buffer
  * If the argument is only Async Iterable, the return value will be an Async Iterable.
@@ -2364,6 +3141,8 @@ async function * packIterAsync (objectIterator, options) {
   }
 }
 
+const DEFAULT_MAX_INCOMPLETE_BUFFER_SIZE = 0x4000000;
+
 /**
  * Given an Iterable/Iterator input which yields buffers, returns an IterableIterator which yields sync decoded objects
  * Or, given an Async Iterable/Iterator which yields promises resolving in buffers, returns an AsyncIterableIterator.
@@ -2376,43 +3155,142 @@ function unpackIter (bufferIterator, options = {}) {
     throw new Error('first argument must be an Iterable, Async Iterable, Iterator, Async Iterator, or a promise');
   }
 
-  const unpackr = new Unpackr(options);
-  let incomplete;
+  const state = {
+    unpackr: streamUnpackr(new Unpackr(options)),
+    maxIncompleteBufferSize: options.maxIncompleteBufferSize !== undefined ? options.maxIncompleteBufferSize : DEFAULT_MAX_INCOMPLETE_BUFFER_SIZE
+  };
+  let fatalError;
   const parser = (chunk) => {
-    let yields;
-    // if there's incomplete data from previous chunk, concatinate and try again
-    if (incomplete) {
-      chunk = Buffer.concat([incomplete, chunk]);
-      incomplete = undefined;
-    }
-
     try {
-      yields = unpackr.unpackMultiple(chunk);
-    } catch (err) {
-      if (err.incomplete) {
-        incomplete = chunk.slice(err.lastPosition);
-        yields = err.values;
-      } else {
-        throw err;
-      }
+      return unpackChunk(state, chunk);
+    } catch (error) {
+      fatalError = error;
+      return error.values || [];
     }
-    return yields;
   };
 
   if (typeof bufferIterator[Symbol.iterator] === 'function') {
     return (function * iter () {
       for (const value of bufferIterator) {
         yield * parser(value);
+        if (fatalError) throw fatalError;
       }
+      if (state.incompleteBuffer) throw endOfInput();
     })();
   } else if (typeof bufferIterator[Symbol.asyncIterator] === 'function') {
     return (async function * iter () {
       for await (const value of bufferIterator) {
         yield * parser(value);
+        if (fatalError) throw fatalError;
       }
+      if (state.incompleteBuffer) throw endOfInput();
     })();
   }
 }
+
+/**
+ * Unpacks the values in the next chunk of a sequence, holding the start of a value that continues
+ * into later chunks. state carries the unpackr and maxIncompleteBufferSize, and the held bytes
+ * between calls. A fatal error is thrown with the values that preceded it as error.values.
+ */
+function unpackChunk (state, chunk) {
+  if (chunk.length === 0) return [];
+  let source = chunk;
+  let scannedEnd = 0;
+  if (state.incompleteBuffer) {
+    if (!(ArrayBuffer.isView(chunk) && chunk.BYTES_PER_ELEMENT === 1)) throw new TypeError('Chunk must be a Uint8Array or Buffer');
+    const length = state.incompleteLength + chunk.length;
+    if (length < state.incompleteNeeded && length > state.maxIncompleteBufferSize) {
+      state.incompleteBuffer = null;
+      throw new Error('Maximum incomplete buffer size exceeded');
+    }
+    holdIncomplete(state, chunk, length);
+    if (length < state.incompleteNeeded) return [];
+    source = state.incompleteBuffer.subarray(0, length);
+    const scanner = state.incompleteScanner;
+    if (scanner) {
+      let complete;
+      try {
+        complete = scanner.scan(state.incompleteBuffer, length);
+      } catch (error) {
+        state.incompleteBuffer = null;
+        // the adapters test for a thrown error by its truthiness
+        throw typeof error === 'object' && error !== null ? error : new Error('Unpacking failed with a thrown non-object value', { cause: error });
+      }
+      if (!complete) {
+        state.incompleteNeeded = scanner.neededLength;
+        if (length > state.maxIncompleteBufferSize) {
+          state.incompleteBuffer = null;
+          throw new Error('Maximum incomplete buffer size exceeded');
+        }
+        return [];
+      }
+      if (!scanner.unframeable) scannedEnd = scanner.position;
+    }
+    state.incompleteBuffer = null;
+  }
+  try {
+    return scannedEnd ? _stream.unpackFragmented(state.unpackr, source, scannedEnd, state.incompleteScanner.extensions) : state.unpackr.unpackMultiple(source);
+  } catch (error) {
+    if (!error.incomplete) throw error;
+    try {
+      holdRemainder(state, source.subarray(error.lastPosition), source === chunk, error.missingBytes);
+      // the scan ended this value too soon, which state it can not see can cause (structures a loader returns
+      // later, records an extension defines in its data), so it is unpacked again as each chunk arrives instead
+      if (scannedEnd && error.lastPosition === 0) state.incompleteScanner = null;
+    } catch (holdError) {
+      holdError.values = error.values;
+      throw holdError;
+    }
+    return error.values || [];
+  }
+}
+
+/**
+ * Prepares an unpackr for a stream: record definitions in one chunk apply to the values in later ones, as they
+ * do between values in one buffer.
+ */
+function streamUnpackr (unpackr) {
+  if (!unpackr.structures) unpackr.structures = [];
+  return unpackr;
+}
+
+function holdRemainder (state, remainder, borrowed, missingBytes) {
+  if (remainder.length > state.maxIncompleteBufferSize) throw new Error('Maximum incomplete buffer size exceeded');
+  // copy what the caller passed in, so it can reuse its buffer
+  state.incompleteBuffer = borrowed ? Buffer.from(remainder) : remainder;
+  state.incompleteLength = remainder.length;
+  state.incompleteNeeded = remainder.length + (missingBytes || 1); // with no hint, any byte may complete it
+  const unpackr = state.unpackr;
+  if (unpackr._readStruct && remainder[0] >= 0x20 && remainder[0] < 0x40) {
+    // a struct extends to the end of the source, so it is unpacked again as each chunk arrives
+    state.incompleteScanner = null;
+  } else {
+    if (!state.incompleteScanner) state.incompleteScanner = new StructureScanner(unpackr);
+    state.incompleteScanner.reset();
+  }
+}
+
+function holdIncomplete (state, chunk, length) {
+  let buffer = state.incompleteBuffer;
+  if (length > buffer.length) {
+    // grow geometrically, so a value arriving in many small chunks is copied a bounded number of times
+    const grown = Buffer.allocUnsafe(Math.max(length, Math.min(buffer.length * 2, state.maxIncompleteBufferSize)));
+    // unpacked binaries are views of this buffer, so the bytes after the data are cleared
+    grown.fill(0, length);
+    buffer.copy(grown, 0, 0, state.incompleteLength);
+    buffer = state.incompleteBuffer = grown;
+  }
+  buffer.set(chunk, state.incompleteLength);
+  state.incompleteLength = length;
+}
+
+function endOfInput () {
+  const error = new Error('Unexpected end of MessagePack data');
+  error.incomplete = true;
+  return error;
+}
+
 const decodeIter = unpackIter;
 const encodeIter = packIter;
 

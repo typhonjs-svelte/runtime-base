@@ -9,7 +9,7 @@
  *
  * @author Dan Kogai (https://github.com/dankogai)
  */
-const version = '3.9.0';
+const version = '3.9.8';
 /**
  * @deprecated use lowercase `version`.
  */
@@ -23,11 +23,7 @@ const b64tab = ((a) => {
     a.forEach((c, i) => tab[c] = i);
     return tab;
 })(b64chs);
-const b64re = /^(?:[A-Za-z\d+\/]{4})*?(?:[A-Za-z\d+\/]{2}(?:==)?|[A-Za-z\d+\/]{3}=?)?$/;
 const _fromCC = String.fromCharCode.bind(String);
-const _U8Afrom = typeof Uint8Array.from === 'function'
-    ? Uint8Array.from.bind(Uint8Array)
-    : (it) => new Uint8Array(Array.prototype.slice.call(it, 0));
 const _mkUriSafe = (src) => src
     .replace(/=/g, '').replace(/[+\/]/g, (m0) => m0 == '+' ? '-' : '_');
 const _tidyB64 = (s) => s.replace(/[^A-Za-z0-9\+\/]/g, '');
@@ -58,15 +54,16 @@ const btoaPolyfill = (bin) => {
  */
 const _btoa = typeof btoa === 'function' ? (bin) => btoa(bin)
     : btoaPolyfill;
-const _fromUint8Array = (u8a) => {
-    // cf. https://stackoverflow.com/questions/12710001/how-to-convert-uint8-array-to-base64-encoded-string/12713326#12713326
-    const maxargs = 0x1000;
-    let strs = [];
-    for (let i = 0, l = u8a.length; i < l; i += maxargs) {
-        strs.push(_fromCC.apply(null, u8a.subarray(i, i + maxargs)));
-    }
-    return _btoa(strs.join(''));
-};
+const _fromUint8Array = typeof Uint8Array.prototype.toBase64 === 'function' ? Function.prototype.call.bind(Uint8Array.prototype.toBase64)
+    : (u8a) => {
+        // cf. https://stackoverflow.com/questions/12710001/how-to-convert-uint8-array-to-base64-encoded-string/12713326#12713326
+        const maxargs = 0x1000;
+        let strs = [];
+        for (let i = 0, l = u8a.length; i < l; i += maxargs) {
+            strs.push(_fromCC.apply(null, u8a.subarray(i, i + maxargs)));
+        }
+        return _btoa(strs.join(''));
+    };
 /**
  * converts a Uint8Array to a Base64 string.
  * @param {boolean} [urlsafe] URL-and-filename-safe a la RFC4648 §5
@@ -96,7 +93,7 @@ const cb_utob = (c) => {
             + _fromCC(0x80 | (cc & 0x3f)));
     }
 };
-const re_utob = /[\uD800-\uDBFF][\uDC00-\uDFFFF]|[^\x00-\x7F]/g;
+const re_utob = /[\uD800-\uDBFF][\uDC00-\uDFFF]|[^\x00-\x7F]/g;
 /**
  * @deprecated should have been internal use only.
  * @param {string} src UTF-8 string
@@ -154,7 +151,12 @@ const btou = (b) => b.replace(re_btou, cb_btou);
 const atobPolyfill = (asc) => {
     // console.log('polyfilled');
     asc = asc.replace(/\s+/g, '');
-    if (!b64re.test(asc))
+    // checked by hand: a regexp that matches the whole string overflows
+    // the stack on large input (#200)
+    const pad = asc.slice(-2) === '==' ? 2 : asc.slice(-1) === '=' ? 1 : 0;
+    const len = asc.length - pad, rem = len & 3;
+    if (rem === 1 || (pad && pad + rem !== 4)
+        || /[^A-Za-z\d+\/]/.test(asc.slice(0, len)))
         throw new TypeError('malformed base64.');
     asc += '=='.slice(2 - (asc.length & 3));
     let u24, r1, r2;
@@ -183,8 +185,16 @@ const atobPolyfill = (asc) => {
  */
 const _atob = typeof atob === 'function' ? (asc) => atob(_tidyB64(asc))
     : atobPolyfill;
+const _atobTidied = typeof atob === 'function' ? (asc) => atob(asc)
+    : atobPolyfill;
 //
-const _toUint8Array = (a) => _U8Afrom(_atob(a).split('').map(c => c.charCodeAt(0)));
+const _toUint8Array = typeof Uint8Array.fromBase64 === 'function'
+    ? (a) => Uint8Array.fromBase64(a) : (a) => {
+    const bin = _atobTidied(a), l = bin.length, u8a = new Uint8Array(l);
+    for (let i = 0; i < l; i++)
+        u8a[i] = bin.charCodeAt(i);
+    return u8a;
+};
 /**
  * converts a Base64 string to a Uint8Array.
  */
@@ -192,7 +202,7 @@ const toUint8Array = (a) => _toUint8Array(_unURI(a));
 //
 const _decode = _TD
     ? (a) => _TD.decode(_toUint8Array(a))
-    : (a) => btou(_atob(a));
+    : (a) => btou(_atobTidied(a));
 const _unURI = (a) => _tidyB64(a.replace(/[-_]/g, (m0) => m0 == '-' ? '+' : '/'));
 /**
  * converts a Base64 string to a UTF-8 string.
@@ -208,6 +218,9 @@ const isValid = (src) => {
     if (typeof src !== 'string')
         return false;
     const s = src.replace(/\s+/g, '').replace(/={0,2}$/, '');
+    // a data length of 4n+1 cannot encode a whole number of bytes (#197)
+    if (s.length % 4 === 1)
+        return false;
     return !/[^\s0-9a-zA-Z\+/]/.test(s) || !/[^\s0-9a-zA-Z\-_]/.test(s);
 };
 //

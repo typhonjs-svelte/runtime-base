@@ -151,7 +151,7 @@ class InlineSvgSupport
    /**
     * Resolve the input parameters of `inlineSvg` action to an internally usable config.
     *
-    * @param {string | import('./types').InlineSvgOptions | undefined} options
+    * @param {string | import('./types').InlineSvgOptions | undefined} options - The input options.
     *
     * @returns {Required<import('./types').InlineSvgOptions>} Normalized options.
     */
@@ -180,7 +180,7 @@ class InlineSvgSupport
 
       if (lWidthStr && lHeightStr)
       {
-         return {width: lWidthStr, height: lHeightStr};
+         return { width: lWidthStr, height: lHeightStr };
       }
 
       const lDimension = { width: lWidthStr || '', height: lHeightStr || '' };
@@ -219,7 +219,7 @@ class InlineSvgSupport
 
       if (lWidthStr)
       {
-         const {number, unit} = this.#extractDimensionNumberAndUnit(lWidthStr);
+         const { number, unit } = this.#extractDimensionNumberAndUnit(lWidthStr);
 
          const cDimension = this.#calculateNewDimensions(
             { width: rWidth, height: rHeight },
@@ -235,7 +235,7 @@ class InlineSvgSupport
       }
       if (lHeightStr)
       {
-         const {number, unit} = this.#extractDimensionNumberAndUnit(lHeightStr);
+         const { number, unit } = this.#extractDimensionNumberAndUnit(lHeightStr);
 
          const cDimension = this.#calculateNewDimensions(
             { width: rWidth, height: rHeight },
