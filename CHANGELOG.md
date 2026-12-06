@@ -1,6 +1,8 @@
 # Changelog
-## Release 0.3.0 (minor)
-- Update dependencies
+## Release 0.3.0 (major)
+- Types improvements.
+- Additional exported libraries.
+- Overall refinement / streamlining.
 
 ## Release 0.2.0 (major)
 - Various sub-path refactoring / removals.
