@@ -11,12 +11,13 @@ declare const FlateErrorCode: {
   readonly InvalidHeader: 6;
   readonly NoCallback: 7;
   readonly InvalidUTF8: 8;
-  readonly ExtraFieldTooLong: 9;
+  readonly InvalidExtraField: 9;
   readonly InvalidDate: 10;
   readonly FilenameTooLong: 11;
   readonly StreamFinishing: 12;
   readonly InvalidZipData: 13;
   readonly UnknownCompressionMethod: 14;
+  readonly CommentTooLong: 15;
 };
 /**
  * An error generated within this library
@@ -172,7 +173,7 @@ interface AsyncDeflateOptions extends DeflateOptions, AsyncOptions {}
 /**
  * Options for decompressing DEFLATE data asynchronously
  */
-interface AsyncInflateOptions extends AsyncOptions, InflateStreamOptions {
+interface AsyncInflateOptions extends InflateStreamOptions, AsyncOptions {
   /**
    * The original size of the data. Currently, the asynchronous API disallows
    * writing into a buffer you provide; the best you can do is provide the
@@ -187,7 +188,7 @@ interface AsyncGzipOptions extends GzipOptions, AsyncOptions {}
 /**
  * Options for decompressing GZIP data asynchronously
  */
-interface AsyncGunzipOptions extends AsyncOptions, InflateStreamOptions {}
+interface AsyncGunzipOptions extends InflateStreamOptions, AsyncOptions {}
 /**
  * Options for compressing data asynchronously into a Zlib format
  */
@@ -608,7 +609,7 @@ declare class AsyncGunzip {
   terminate: AsyncTerminable;
 }
 /**
- * Asynchronously expands GZIP data
+ * Asynchronously expands single-member GZIP data
  * @param data The data to decompress
  * @param opts The decompression options
  * @param cb The function to be called upon decompression completion
@@ -616,20 +617,20 @@ declare class AsyncGunzip {
  */
 declare function gunzip(data: Uint8Array, opts: AsyncGunzipOptions, cb: FlateCallback): AsyncTerminable;
 /**
- * Asynchronously expands GZIP data
+ * Asynchronously expands single-member GZIP data
  * @param data The data to decompress
  * @param cb The function to be called upon decompression completion
  * @returns A function that can be used to immediately terminate the decompression
  */
 declare function gunzip(data: Uint8Array, cb: FlateCallback): AsyncTerminable;
 /**
- * Expands GZIP data
+ * Expands single-member GZIP data
  * @param data The data to decompress
  * @returns The decompressed version of the data
  */
 declare function gunzipSync(data: Uint8Array): Uint8Array<ArrayBuffer>;
 /**
- * Expands GZIP data
+ * Expands single-member GZIP data
  * @param data The data to decompress
  * @param opts The decompression options
  * @returns The decompressed version of the data
@@ -948,13 +949,14 @@ interface ZipAttributes {
    */
   os?: number;
   /**
-   * The file's attributes. These are traditionally somewhat complicated
-   * and platform-dependent, so using them is scarcely necessary. However,
-   * here is a representation of what this is, bit by bit:
+   * The file's attributes. These typically do not need to be set, and most
+   * decompressors will work without them. The top 16 bits are conventionally
+   * Unix `st_mode`; the bottom 16 bits are Windows attributes. Here is a
+   * representation of what this is, bit by bit:
    *
    * `TTTTugtrwxrwxrwx0000000000ADVSHR`
    *
-   * TTTT = file type (rarely useful)
+   * TTTT = file type (4 = directory, 8 = regular file)
    *
    * u = setuid, g = setgid, t = sticky
    *
@@ -964,7 +966,10 @@ interface ZipAttributes {
    *
    * A = archive, D = directory, V = volume label, S = system file, H = hidden, R = read-only
    *
-   * If you want to set the Unix permissions, for instance, just bit shift by 16, e.g. 0o644 << 16.
+   * If you want to set the Unix attributes, for instance, just bit shift by
+   * 16, e.g. `0o100644 << 16`. For directory entries, use
+   * `(0o040755 << 16) | 0x10` to support both Windows and Unix.
+   *
    * Note that attributes usually only work in conjunction with the `os` setting: you must use
    * `os` = 3 (Unix) if you want to set Unix permissions
    */
@@ -1001,6 +1006,12 @@ interface UnzipOptions {
    * A filter function to extract only certain files from a ZIP archive
    */
   filter?: UnzipFileFilter;
+  /**
+   * A decoder for non-UTF-8 filenames found in this archive. This can usually
+   * be left unset; it is usually only useful to decode older archives with
+   * filenames outside the Latin alphabet.
+   */
+  filenameDecoder?: UnzipFilenameDecoder;
 }
 /**
  * Options for asynchronously creating a ZIP archive
@@ -1081,6 +1092,7 @@ declare class DecodeUTF8 {
  */
 declare class EncodeUTF8 {
   private d;
+  private p;
   /**
    * Creates a UTF-8 decoding stream
    * @param cb The callback to call whenever data is encoded
@@ -1381,6 +1393,36 @@ interface UnzipFileInfo {
    */
   name: string;
   /**
+   * The compression format for the data stream. This number is determined by
+   * the spec in PKZIP's APPNOTE.txt, section 4.4.5. For example, 0 = no
+   * compression, 8 = deflate, 14 = LZMA. If the filter function returns true
+   * but this value is not 8, the unzip function will throw.
+   */
+  compression: number;
+  /**
+   * The last modification time of the file
+   */
+  mtime: Date;
+  /**
+   * The file's attributes. The top 16 bits are conventionally Unix `st_mode`;
+   * the bottom 16 bits are Windows attributes. Here is a representation of
+   * what this is, bit by bit:
+   *
+   * `TTTTugtrwxrwxrwx0000000000ADVSHR`
+   *
+   *
+   * TTTT = file type (4 = directory, 8 = regular file)
+   *
+   * u = setuid, g = setgid, t = sticky
+   *
+   * rwx = user permissions, rwx = group permissions, rwx = other permissions
+   *
+   * 0000000000 = unused
+   *
+   * A = archive, D = directory, V = volume label, S = system file, H = hidden, R = read-only
+   */
+  attrs: number;
+  /**
    * The compressed size of the file
    */
   size: number;
@@ -1388,13 +1430,6 @@ interface UnzipFileInfo {
    * The original size of the file
    */
   originalSize: number;
-  /**
-   * The compression format for the data stream. This number is determined by
-   * the spec in PKZIP's APPNOTE.txt, section 4.4.5. For example, 0 = no
-   * compression, 8 = deflate, 14 = LZMA. If the filter function returns true
-   * but this value is not 8, the unzip function will throw.
-   */
-  compression: number;
 }
 /**
  * A filter for files to be extracted during the unzipping process
@@ -1402,6 +1437,13 @@ interface UnzipFileInfo {
  * @returns Whether or not to extract the current file
  */
 type UnzipFileFilter = (file: UnzipFileInfo) => boolean;
+/**
+ * A decoder for non-UTF-8 filenames in a ZIP archive. By default, such
+ * filenames are treated as Latin-1; a custom decoder may be used for
+ * ZIPs using alternative character encodings.
+ * @param encoded The filename to decode
+ */
+type UnzipFilenameDecoder = (encoded: Uint8Array) => string;
 /**
  * Streaming file extraction from ZIP archives
  */
@@ -1421,6 +1463,10 @@ interface UnzipFile {
    * decompression stream available for this method, start() will throw.
    */
   compression: number;
+  /**
+   * The last modification time of the file
+   */
+  mtime: Date;
   /**
    * The compressed size of the file. Will not be present for archives created
    * in a streaming fashion.
@@ -1452,7 +1498,7 @@ declare class UnzipPassThrough implements UnzipDecoder {
   push(chunk: Uint8Array, final: boolean): void;
 }
 /**
- * Streaming DEFLATE decompression for ZIP archives. Prefer AsyncZipInflate for
+ * Streaming DEFLATE decompression for ZIP archives. Prefer AsyncUnzipInflate for
  * better performance.
  */
 declare class UnzipInflate implements UnzipDecoder {
@@ -1480,7 +1526,19 @@ declare class AsyncUnzipInflate implements UnzipDecoder {
   push(chunk: Uint8Array, final: boolean): void;
 }
 /**
- * A ZIP archive decompression stream that emits files as they are discovered
+ * A ZIP archive decompression stream that emits files as they are discovered.
+ *
+ * Note that streaming unzip is not officially supported by the PKZIP standard
+ * and will therefore not always work. In particular, streaming unzip is only
+ * guaranteed to work for ZIPs created by standard compression programs without
+ * streaming. ZIPs created with streaming may fail to decompress properly,
+ * particularly if they contain nested ZIPs, because streaming unzip relies on
+ * scanning the compressed archive for magic numbers denoting the end of each
+ * archived file in this case.
+ *
+ * The streaming unzip API does not require or validate ZIP footers, and thus
+ * can be used to process corrupted/truncated ZIP files. However, this also
+ * means it may not report any error on some corrupted archives.
  */
 declare class Unzip {
   private d;
@@ -1509,6 +1567,12 @@ declare class Unzip {
    * The handler to call whenever a file is discovered
    */
   onfile: UnzipFileHandler;
+  /**
+   * A decoder for non-UTF-8 filenames found in this archive. This can usually
+   * be left unset; it is usually only useful to decode older archives with
+   * filenames outside the Latin alphabet.
+   */
+  filenameDecoder?: UnzipFilenameDecoder;
 }
 /**
  * Asynchronously decompresses a ZIP archive
@@ -1617,6 +1681,7 @@ export type {
   UnzipFileFilter,
   UnzipFileHandler,
   UnzipFileInfo,
+  UnzipFilenameDecoder,
   UnzipOptions,
   Unzipped,
   UnzlibOptions,
