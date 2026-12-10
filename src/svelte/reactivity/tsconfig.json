@@ -1,6 +1,5 @@
 {
   "compilerOptions" : {
-    "baseUrl": ".",
     "lib": ["ESNext", "DOM"],
     "module": "ESNext",
     "moduleResolution" : "Bundler",
