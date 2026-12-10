@@ -1,6 +1,6 @@
 import { isRecord, assertObject } from '@typhonjs-svelte/runtime-base/util/object';
 import { CrossRealm } from '@typhonjs-svelte/runtime-base/util/realm';
-import { group_outros, transition_out, check_outros } from 'svelte/internal';
+import { unmount } from 'svelte';
 
 /**
  * Provides utilities to verify and parse {@link TJSSvelte.Config} configuration objects.
@@ -178,6 +178,7 @@ class APIConfig {
 Object.seal(APIConfig);
 
 // @ts-ignore
+// import { check_outros, group_outros, transition_out } from '#svelte/internal';
 /**
  * Various utilities to duck type / detect Svelte components and run outro transition while destroying a component
  * externally.
@@ -187,29 +188,47 @@ class APIUtil {
         throw new Error('APIUtil constructor: This is a static class and should not be constructed.');
     }
     /**
-     * Provides basic duck typing to determine if the provided function is a constructor function for a Svelte
-     * component.
+     * Performs basic validation of a potential Svelte component.
      *
-     * @param comp - Data to check as a Svelte component.
+     * @remarks
+     * Svelte 5 does not expose a runtime discriminator for compiled
+     * component functions. This check does not guarantee that the
+     * provided function is a valid Svelte component.
      *
-     * @returns Whether basic duck typing succeeds.
+     * @param comp - Data to check as a potential Svelte component.
+     *
+     * @returns Whether the provided data is a function.
      */
     static isComponent(comp) {
-        if (comp === null || comp === void 0 || typeof comp !== 'function') {
-            return false;
-        }
-        // When using Vite in a developer build the SvelteComponent is wrapped in a ProxyComponent class.
-        // This class doesn't define methods on the prototype, so we must check if the constructor name
-        // starts with `Proxy<` as it provides the wrapped component as `Proxy<_wrapped component name_>`.
-        const prototypeName = comp?.prototype?.constructor?.name;
-        if (typeof prototypeName === 'string' && (prototypeName.startsWith('Proxy<') ||
-            prototypeName === 'ProxyComponent')) {
-            return true;
-        }
-        return typeof window !== 'undefined' ?
-            typeof comp?.prototype?.$destroy === 'function' && typeof comp?.prototype?.$on === 'function' : // client-side
-            typeof comp?.prototype?.render === 'function'; // server-side
+        return typeof comp === 'function';
     }
+    // /**
+    //  * Provides basic duck typing to determine if the provided function is a constructor function for a Svelte
+    //  * component.
+    //  *
+    //  * @param comp - Data to check as a Svelte component.
+    //  *
+    //  * @returns Whether basic duck typing succeeds.
+    //  */
+    // static isComponent(comp: unknown): comp is SvelteComponent
+    // {
+    //    if (comp === null || comp === void 0 || typeof comp !== 'function') { return false; }
+    //
+    //    // When using Vite in a developer build the SvelteComponent is wrapped in a ProxyComponent class.
+    //    // This class doesn't define methods on the prototype, so we must check if the constructor name
+    //    // starts with `Proxy<` as it provides the wrapped component as `Proxy<_wrapped component name_>`.
+    //    const prototypeName: unknown = comp?.prototype?.constructor?.name;
+    //
+    //    if (typeof prototypeName === 'string' && (prototypeName.startsWith('Proxy<') ||
+    //     prototypeName === 'ProxyComponent'))
+    //    {
+    //       return true;
+    //    }
+    //
+    //    return typeof window !== 'undefined' ?
+    //     typeof comp?.prototype?.$destroy === 'function' && typeof comp?.prototype?.$on === 'function' : // client-side
+    //      typeof comp?.prototype?.render === 'function'; // server-side
+    // }
     /**
      * Provides basic duck typing to determine if the provided object is a HMR ProxyComponent instance or class.
      *
@@ -240,20 +259,25 @@ class APIUtil {
         if (instance === void 0 || instance === null) {
             return Promise.resolve();
         }
-        return new Promise((resolve) => {
-            if (instance?.$$?.fragment && instance?.$$?.fragment?.o) {
-                group_outros();
-                transition_out(instance.$$.fragment, 0, 0, () => {
-                    instance?.$destroy?.();
-                    resolve();
-                });
-                check_outros();
-            }
-            else {
-                instance?.$destroy?.();
-                resolve();
-            }
-        });
+        return unmount(instance, { outro: true });
+        // return new Promise((resolve: () => void): void =>
+        // {
+        //    if (instance?.$$?.fragment && instance?.$$?.fragment?.o)
+        //    {
+        //       group_outros();
+        //       transition_out(instance.$$.fragment, 0, 0, () =>
+        //       {
+        //          instance?.$destroy?.();
+        //          resolve();
+        //       });
+        //       check_outros();
+        //    }
+        //    else
+        //    {
+        //       instance?.$destroy?.();
+        //       resolve();
+        //    }
+        // });
     }
 }
 Object.seal(APIUtil);

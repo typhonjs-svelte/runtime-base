@@ -5,7 +5,7 @@
  * @packageDocumentation
  */
 
-import { SvelteComponent, ComponentProps, ComponentConstructorOptions } from 'svelte';
+import { Component, SvelteComponent, ComponentProps, ComponentConstructorOptions } from 'svelte';
 
 /**
  * Provides utilities to verify and parse {@link TJSSvelte.Config} configuration objects and general verification of
@@ -97,7 +97,7 @@ declare namespace TJSSvelte {
        *
        * @returns Whether basic duck typing succeeds.
        */
-      isComponent(comp: unknown): comp is SvelteComponent;
+      isComponent(comp: unknown): comp is Component;
       /**
        * Provides basic duck typing to determine if the provided object is a HMR ProxyComponent instance or class.
        *
@@ -115,7 +115,7 @@ declare namespace TJSSvelte {
        *
        * @returns Promise returned after outro transition completed and component destroyed.
        */
-      outroAndDestroy(instance: SvelteComponent): Promise<void>;
+      outroAndDestroy(instance: Component): Promise<void>;
     }
   }
   namespace Config {
