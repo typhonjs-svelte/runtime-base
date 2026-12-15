@@ -11,36 +11,12 @@ import type { Unsubscriber }  from 'svelte/store';
  */
 abstract class APIUtil
 {
+   /** Tracks subscriptions by the shared Svelte HMR reactive source identity. */
+   static #hmrSubscriptions: WeakMap<object, Set<HMRSubscription>> = new WeakMap();
+
    private constructor()
    {
       throw new Error('APIUtil constructor: This is a static class and should not be constructed.');
-   }
-
-   /**
-    * Gets the HMR metadata associated with a Svelte 5 component function.
-    *
-    * @param comp - Data to check.
-    *
-    * @returns HMR metadata, if available.
-    */
-   static getHMRMetadata(comp: Component<any>): object | undefined
-   {
-      if (typeof comp !== 'function') { return void 0; }
-
-      for (const symbol of Object.getOwnPropertySymbols(comp))
-      {
-         if (symbol.description !== 'hmr') { continue; }
-
-         const metadata = comp[symbol];
-
-         if (metadata !== null && typeof metadata === 'object' && typeof metadata.fn === 'function' &&
-          typeof metadata.update === 'function' && metadata.current !== null && typeof metadata.current === 'object')
-         {
-            return metadata;
-         }
-      }
-
-      return void 0;
    }
 
    /**
@@ -71,32 +47,15 @@ abstract class APIUtil
    }
 
    /**
-    * Provides basic duck typing to determine if the provided object is a HMR ProxyComponent instance or class.
+    * Provides basic duck typing to determine if the provided function is a Svelte 5 HMR component wrapper.
     *
-    * @param {unknown}  comp - Data to check as a HMR proxy component.
+    * @param comp - Data to check as a HMR component.
     *
-    * @returns {boolean} Whether basic duck typing succeeds.
+    * @returns Whether basic duck typing succeeds.
     */
    static isHMRProxy(comp: unknown): boolean
    {
-      if (!APIUtil.isComponent(comp)) { return false; }
-
-      let result = false;
-
-      for (const symbol of Object.getOwnPropertySymbols(comp))
-      {
-         if (symbol.description !== 'hmr') { continue; }
-
-         const metadata = comp[symbol];
-
-         if (isObject(metadata) && typeof metadata.fn === 'function' && typeof metadata.update === 'function')
-         {
-            result = true;
-            break;
-         }
-      }
-
-      return result;
+      return APIUtil.isComponent(comp) && APIUtil.#getHMRMetadata(comp) !== void 0;
    }
 
    /**
@@ -116,16 +75,155 @@ abstract class APIUtil
    /**
     * Subscribes to HMR replacement of the given Svelte component function.
     *
+    * @remarks
+    * This relies on private Svelte HMR metadata. Notifications are deferred to a microtask after the native HMR
+    * update; this is not a formal guarantee that asynchronous component rendering has completed.
+    *
+    * Interception persists after the last subscription is removed so that subsequent HMR generations remain
+    * tracked and new subscriptions can be registered with the original component function.
+    *
     * @param comp - Svelte component function.
     *
     * @param callback - Post-replacement callback.
     *
-    * @returns Unsubscribe function.
+    * @returns Unsubscribe function or undefined if HMR metadata is unavailable.
     */
    static subscribeHMR(comp: Component<any>, callback: () => void): Unsubscriber | undefined
    {
-      const metadata = APIUtil.getHMRMetadata(comp);
+      if (typeof callback !== 'function') { throw new TypeError(`'callback' is not a function.`); }
+
+      const metadata = APIUtil.#getHMRMetadata(comp);
+
+      if (!metadata) { return void 0; }
+
+      const source = metadata.current;
+
+      let subscriptions = APIUtil.#hmrSubscriptions.get(source);
+
+      // Only install interception once per component lineage.
+      if (!subscriptions)
+      {
+         subscriptions = new Set();
+
+         APIUtil.#interceptHMR(metadata, subscriptions);
+
+         APIUtil.#hmrSubscriptions.set(source, subscriptions);
+      }
+
+      // Each registration has its own identity even when the same callback is subscribed multiple times.
+      const subscription: HMRSubscription = { callback };
+      const activeSubscriptions = subscriptions;
+
+      activeSubscriptions.add(subscription);
+
+      return () => { activeSubscriptions.delete(subscription); };
    }
+
+   // Internal implementation ----------------------------------------------------------------------------------------
+
+   /**
+    * Gets the HMR metadata associated with a Svelte 5 component function.
+    *
+    * @param comp - Data to check.
+    *
+    * @returns HMR metadata, if available.
+    */
+   static #getHMRMetadata(comp: unknown): HMRMetadata | undefined
+   {
+      if (typeof comp !== 'function') { return void 0; }
+
+      for (const symbol of Object.getOwnPropertySymbols(comp))
+      {
+         if (symbol.description !== 'hmr') { continue; }
+
+         const metadata: unknown = Reflect.get(comp, symbol);
+
+         if (isObject(metadata) &&
+            'fn' in metadata && typeof metadata.fn === 'function' &&
+            'update' in metadata && typeof metadata.update === 'function' &&
+            'current' in metadata && isObject(metadata.current))
+         {
+            return metadata as HMRMetadata;
+         }
+      }
+
+      return void 0;
+   }
+
+   /**
+    * Intercepts the native Svelte HMR update function and transfers interception to successive HMR metadata objects.
+    *
+    * @param metadata - Svelte HMR metadata.
+    *
+    * @param subscriptions - Shared subscriptions for the component lineage.
+    */
+   static #interceptHMR(metadata: HMRMetadata, subscriptions: Set<HMRSubscription>): void
+   {
+      const originalUpdate = metadata.update;
+
+      const interceptedUpdate: HMRMetadata['update'] = function(this: HMRMetadata, incoming: Component<any>): void
+      {
+         // Execute the native Svelte update before inspecting the incoming metadata.
+         originalUpdate.call(this, incoming);
+
+         const nextMetadata = APIUtil.#getHMRMetadata(incoming);
+
+         // Svelte transfers the original reactive source to the incoming metadata during the native update.
+         if (nextMetadata && nextMetadata !== metadata && nextMetadata.current === metadata.current)
+         {
+            APIUtil.#interceptHMR(nextMetadata, subscriptions);
+
+            // Restore the outgoing metadata without overwriting any subsequent third-party modification.
+            if (metadata.update === interceptedUpdate) { metadata.update = originalUpdate; }
+         }
+
+         if (subscriptions.size === 0) { return; }
+
+         // New subscriptions registered after dispatch should not receive this notification.
+         const pending = [...subscriptions];
+
+         queueMicrotask(() =>
+         {
+            for (const subscription of pending)
+            {
+               // Skip subscriptions removed before notification, including removals by another callback.
+               if (!subscriptions.has(subscription)) { continue; }
+
+               try
+               {
+                  subscription.callback();
+               }
+               catch (err)
+               {
+                  console.error('TRL HMR callback failed:', err);
+               }
+            }
+         });
+      };
+
+      metadata.update = interceptedUpdate;
+   }
+}
+
+/**
+ * Structural representation of the private Svelte 5 HMR metadata associated with a component wrapper.
+ */
+interface HMRMetadata
+{
+   /** The original component implementation for this HMR generation. */
+   fn: Component<any>;
+
+   /** Opaque reactive source shared between successive HMR generations. */
+   current: object;
+
+   /** Native update function invoked by the compiler-generated HMR acceptance callback. */
+   update(this: HMRMetadata, incoming: Component<any>): void;
+}
+
+/** An independent registration for a component HMR notification. */
+interface HMRSubscription
+{
+   callback: () => void;
 }
 
 Object.seal(APIUtil);
