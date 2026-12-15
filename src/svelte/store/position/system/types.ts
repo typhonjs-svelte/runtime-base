@@ -1,5 +1,4 @@
 import type {
-   Invalidator,
    Subscriber,
    Unsubscriber}              from 'svelte/store';
 
@@ -101,7 +100,7 @@ declare namespace System {
           * Optional subscribe function following the Svelte store / subscribe pattern. On updates validation will be
           * processed again.
           */
-         subscribe?(this: void, run: Subscriber<any>, invalidate?: Invalidator<any>): Unsubscriber;
+         subscribe?(this: void, run: Subscriber<any>, invalidate?: () => void): Unsubscriber;
 
          /**
           * A number between 0 and 1 inclusive to position this validator against others; default: `1`.

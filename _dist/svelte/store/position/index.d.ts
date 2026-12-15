@@ -10,7 +10,7 @@
  */
 
 import { ActionReturn } from 'svelte/action';
-import { Writable, Subscriber, Invalidator, Unsubscriber, Readable, Updater } from 'svelte/store';
+import { Writable, Subscriber, Unsubscriber, Readable, Updater } from 'svelte/store';
 import { InterpolateFunctionName } from '@typhonjs-svelte/runtime-base/math/interpolate';
 import { EasingReference } from '@typhonjs-svelte/runtime-base/svelte/easing';
 import { BasicAnimation } from '@typhonjs-svelte/runtime-base/util/animate';
@@ -887,7 +887,7 @@ declare namespace ValidatorAPI {
      * Optional subscribe function following the Svelte store / subscribe pattern. On updates validation will be
      * processed again.
      */
-    subscribe?(this: void, run: Subscriber<any>, invalidate?: Invalidator<any>): Unsubscriber;
+    subscribe?(this: void, run: Subscriber<any>, invalidate?: () => void): Unsubscriber;
     /**
      * A number between 0 and 1 inclusive to position this validator against others; default: `1`.
      */
@@ -917,7 +917,7 @@ declare namespace ValidatorAPI {
      * Optional subscribe function following the Svelte store / subscribe pattern. On updates validation will be
      * processed again.
      */
-    subscribe?(this: void, run: Subscriber<any>, invalidate?: Invalidator<any>): Unsubscriber;
+    subscribe?(this: void, run: Subscriber<any>, invalidate?: () => void): Unsubscriber;
   }
 }
 
@@ -1313,7 +1313,7 @@ declare namespace System {
        * Optional subscribe function following the Svelte store / subscribe pattern. On updates validation will be
        * processed again.
        */
-      subscribe?(this: void, run: Subscriber<any>, invalidate?: Invalidator<any>): Unsubscriber;
+      subscribe?(this: void, run: Subscriber<any>, invalidate?: () => void): Unsubscriber;
       /**
        * A number between 0 and 1 inclusive to position this validator against others; default: `1`.
        */
