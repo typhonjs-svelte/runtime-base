@@ -6,6 +6,7 @@
  */
 
 import { Component, SvelteComponent, ComponentProps, ComponentConstructorOptions } from 'svelte';
+import { Unsubscriber } from 'svelte/store';
 
 /**
  * Provides utilities to verify and parse {@link TJSSvelte.Config} configuration objects and general verification of
@@ -90,32 +91,50 @@ declare namespace TJSSvelte {
     }
     interface Util {
       /**
-       * Provides basic duck typing to determine if the provided function is a constructor function for a Svelte
-       * component.
+       * Performs basic validation of a potential Svelte component type.
        *
-       * @param comp - Data to check as a Svelte component.
+       * @remarks
+       * Svelte 5 does not expose a runtime discriminator for compiled component functions. This check does not
+       * guarantee that the provided function is a valid Svelte component.
        *
-       * @returns Whether basic duck typing succeeds.
+       * @param comp - Data to check as a potential Svelte component.
+       *
+       * @returns Whether the provided data is a function.
        */
       isComponent(comp: unknown): comp is Component;
       /**
-       * Provides basic duck typing to determine if the provided object is a HMR ProxyComponent instance or class.
+       * Provides basic duck typing to determine if the provided function is a Svelte 5 HMR component wrapper.
        *
-       * @param {unknown}  comp - Data to check as a HMR proxy component.
+       * @param comp - Data to check as a HMR component.
        *
-       * @returns {boolean} Whether basic duck typing succeeds.
+       * @returns Whether basic duck typing succeeds.
        */
       isHMRProxy(comp: unknown): boolean;
       /**
-       * Runs outro transition then destroys Svelte component.
-       *
-       * Workaround for https://github.com/sveltejs/svelte/issues/4056
+       * Runs outro transition then unmounts Svelte component.
        *
        * @param instance - A Svelte component.
        *
-       * @returns Promise returned after outro transition completed and component destroyed.
+       * @returns Promise returned after outro transition completed and component unmounted.
        */
-      outroAndDestroy(instance: Component): Promise<void>;
+      outroAndUnmount(instance: Component): Promise<void>;
+      /**
+       * Subscribes to HMR replacement of the given Svelte component function.
+       *
+       * @remarks
+       * This relies on private Svelte HMR metadata. Notifications are deferred to a microtask after the native HMR
+       * update; this is not a formal guarantee that asynchronous component rendering has completed.
+       *
+       * Interception persists after the last subscription is removed so that subsequent HMR generations remain
+       * tracked and new subscriptions can be registered with the original component function.
+       *
+       * @param comp - Svelte component function.
+       *
+       * @param callback - Post-replacement callback.
+       *
+       * @returns Unsubscribe function or undefined if HMR metadata is unavailable.
+       */
+      subscribeHMR(comp: Component<any>, callback: () => void): Unsubscriber | undefined;
     }
   }
   namespace Config {

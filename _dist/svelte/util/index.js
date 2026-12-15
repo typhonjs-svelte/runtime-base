@@ -1,4 +1,4 @@
-import { isRecord, assertObject } from '@typhonjs-svelte/runtime-base/util/object';
+import { isRecord, assertObject, isObject } from '@typhonjs-svelte/runtime-base/util/object';
 import { CrossRealm } from '@typhonjs-svelte/runtime-base/util/realm';
 import { unmount } from 'svelte';
 
@@ -177,107 +177,172 @@ class APIConfig {
 }
 Object.seal(APIConfig);
 
-// @ts-ignore
-// import { check_outros, group_outros, transition_out } from '#svelte/internal';
 /**
  * Various utilities to duck type / detect Svelte components and run outro transition while destroying a component
  * externally.
  */
 class APIUtil {
+    /** Tracks subscriptions by the shared Svelte HMR reactive source identity. */
+    static #hmrSubscriptions = new WeakMap();
     constructor() {
         throw new Error('APIUtil constructor: This is a static class and should not be constructed.');
     }
     /**
-     * Performs basic validation of a potential Svelte component.
+     * Performs basic validation of a potential Svelte component type.
      *
      * @remarks
-     * Svelte 5 does not expose a runtime discriminator for compiled
-     * component functions. This check does not guarantee that the
-     * provided function is a valid Svelte component.
+     * Svelte 5 does not expose a runtime discriminator for compiled component functions. This check does not guarantee
+     * that the provided function is a valid Svelte component.
      *
      * @param comp - Data to check as a potential Svelte component.
      *
      * @returns Whether the provided data is a function.
      */
     static isComponent(comp) {
-        return typeof comp === 'function';
+        if (typeof comp !== 'function') {
+            return false;
+        }
+        // Exclude async functions, generators, etc.
+        if (Object.prototype.toString.call(comp) !== '[object Function]') {
+            return false;
+        }
+        // Exclude classes, arrow functions, bound functions, etc.
+        const descriptor = Object.getOwnPropertyDescriptor(comp, 'prototype');
+        if (descriptor?.writable !== true) {
+            return false;
+        }
+        // Svelte 5 components receive an anchor and optionally props.
+        return comp.length === 1 || comp.length === 2;
     }
-    // /**
-    //  * Provides basic duck typing to determine if the provided function is a constructor function for a Svelte
-    //  * component.
-    //  *
-    //  * @param comp - Data to check as a Svelte component.
-    //  *
-    //  * @returns Whether basic duck typing succeeds.
-    //  */
-    // static isComponent(comp: unknown): comp is SvelteComponent
-    // {
-    //    if (comp === null || comp === void 0 || typeof comp !== 'function') { return false; }
-    //
-    //    // When using Vite in a developer build the SvelteComponent is wrapped in a ProxyComponent class.
-    //    // This class doesn't define methods on the prototype, so we must check if the constructor name
-    //    // starts with `Proxy<` as it provides the wrapped component as `Proxy<_wrapped component name_>`.
-    //    const prototypeName: unknown = comp?.prototype?.constructor?.name;
-    //
-    //    if (typeof prototypeName === 'string' && (prototypeName.startsWith('Proxy<') ||
-    //     prototypeName === 'ProxyComponent'))
-    //    {
-    //       return true;
-    //    }
-    //
-    //    return typeof window !== 'undefined' ?
-    //     typeof comp?.prototype?.$destroy === 'function' && typeof comp?.prototype?.$on === 'function' : // client-side
-    //      typeof comp?.prototype?.render === 'function'; // server-side
-    // }
     /**
-     * Provides basic duck typing to determine if the provided object is a HMR ProxyComponent instance or class.
+     * Provides basic duck typing to determine if the provided function is a Svelte 5 HMR component wrapper.
      *
-     * @param {unknown}  comp - Data to check as a HMR proxy component.
+     * @param comp - Data to check as a HMR component.
      *
-     * @returns {boolean} Whether basic duck typing succeeds.
+     * @returns Whether basic duck typing succeeds.
      */
     static isHMRProxy(comp) {
-        const instanceName = comp?.constructor?.name;
-        if (typeof instanceName === 'string' && (instanceName.startsWith('Proxy<') || instanceName === 'ProxyComponent')) {
-            return true;
-        }
-        // @ts-ignore
-        const prototypeName = comp?.prototype?.constructor?.name;
-        return typeof prototypeName === 'string' && (prototypeName.startsWith('Proxy<') ||
-            prototypeName === 'ProxyComponent');
+        return APIUtil.isComponent(comp) && APIUtil.#getHMRMetadata(comp) !== void 0;
     }
     /**
-     * Runs outro transition then destroys Svelte component.
-     *
-     * Workaround for https://github.com/sveltejs/svelte/issues/4056
+     * Runs outro transition then unmounts Svelte component.
      *
      * @param instance - A Svelte component.
      *
-     * @returns Promise returned after outro transition completed and component destroyed.
+     * @returns Promise returned after outro transition completed and component unmounted.
      */
-    static async outroAndDestroy(instance) {
+    static async outroAndUnmount(instance) {
         if (instance === void 0 || instance === null) {
             return Promise.resolve();
         }
         return unmount(instance, { outro: true });
-        // return new Promise((resolve: () => void): void =>
-        // {
-        //    if (instance?.$$?.fragment && instance?.$$?.fragment?.o)
-        //    {
-        //       group_outros();
-        //       transition_out(instance.$$.fragment, 0, 0, () =>
-        //       {
-        //          instance?.$destroy?.();
-        //          resolve();
-        //       });
-        //       check_outros();
-        //    }
-        //    else
-        //    {
-        //       instance?.$destroy?.();
-        //       resolve();
-        //    }
-        // });
+    }
+    /**
+     * Subscribes to HMR replacement of the given Svelte component function.
+     *
+     * @remarks
+     * This relies on private Svelte HMR metadata. Notifications are deferred to a microtask after the native HMR
+     * update; this is not a formal guarantee that asynchronous component rendering has completed.
+     *
+     * Interception persists after the last subscription is removed so that subsequent HMR generations remain
+     * tracked and new subscriptions can be registered with the original component function.
+     *
+     * @param comp - Svelte component function.
+     *
+     * @param callback - Post-replacement callback.
+     *
+     * @returns Unsubscribe function or undefined if HMR metadata is unavailable.
+     */
+    static subscribeHMR(comp, callback) {
+        if (typeof callback !== 'function') {
+            throw new TypeError(`'callback' is not a function.`);
+        }
+        const metadata = APIUtil.#getHMRMetadata(comp);
+        if (!metadata) {
+            return void 0;
+        }
+        const source = metadata.current;
+        let subscriptions = APIUtil.#hmrSubscriptions.get(source);
+        // Only install interception once per component lineage.
+        if (!subscriptions) {
+            subscriptions = new Set();
+            APIUtil.#interceptHMR(metadata, subscriptions);
+            APIUtil.#hmrSubscriptions.set(source, subscriptions);
+        }
+        // Each registration has its own identity even when the same callback is subscribed multiple times.
+        const subscription = { callback };
+        const activeSubscriptions = subscriptions;
+        activeSubscriptions.add(subscription);
+        return () => { activeSubscriptions.delete(subscription); };
+    }
+    // Internal implementation ----------------------------------------------------------------------------------------
+    /**
+     * Gets the HMR metadata associated with a Svelte 5 component function.
+     *
+     * @param comp - Data to check.
+     *
+     * @returns HMR metadata, if available.
+     */
+    static #getHMRMetadata(comp) {
+        if (typeof comp !== 'function') {
+            return void 0;
+        }
+        for (const symbol of Object.getOwnPropertySymbols(comp)) {
+            if (symbol.description !== 'hmr') {
+                continue;
+            }
+            const metadata = Reflect.get(comp, symbol);
+            if (isObject(metadata) &&
+                'fn' in metadata && typeof metadata.fn === 'function' &&
+                'update' in metadata && typeof metadata.update === 'function' &&
+                'current' in metadata && isObject(metadata.current)) {
+                return metadata;
+            }
+        }
+        return void 0;
+    }
+    /**
+     * Intercepts the native Svelte HMR update function and transfers interception to successive HMR metadata objects.
+     *
+     * @param metadata - Svelte HMR metadata.
+     *
+     * @param subscriptions - Shared subscriptions for the component lineage.
+     */
+    static #interceptHMR(metadata, subscriptions) {
+        const originalUpdate = metadata.update;
+        const interceptedUpdate = function (incoming) {
+            // Execute the native Svelte update before inspecting the incoming metadata.
+            originalUpdate.call(this, incoming);
+            const nextMetadata = APIUtil.#getHMRMetadata(incoming);
+            // Svelte transfers the original reactive source to the incoming metadata during the native update.
+            if (nextMetadata && nextMetadata !== metadata && nextMetadata.current === metadata.current) {
+                APIUtil.#interceptHMR(nextMetadata, subscriptions);
+                // Restore the outgoing metadata without overwriting any subsequent third-party modification.
+                if (metadata.update === interceptedUpdate) {
+                    metadata.update = originalUpdate;
+                }
+            }
+            if (subscriptions.size === 0) {
+                return;
+            }
+            // New subscriptions registered after dispatch should not receive this notification.
+            const pending = [...subscriptions];
+            queueMicrotask(() => {
+                for (const subscription of pending) {
+                    // Skip subscriptions removed before notification, including removals by another callback.
+                    if (!subscriptions.has(subscription)) {
+                        continue;
+                    }
+                    try {
+                        subscription.callback();
+                    }
+                    catch (err) {
+                        console.error('TRL HMR callback failed:', err);
+                    }
+                }
+            });
+        };
+        metadata.update = interceptedUpdate;
     }
 }
 Object.seal(APIUtil);
