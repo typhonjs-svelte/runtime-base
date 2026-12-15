@@ -1,7 +1,9 @@
-// @ts-ignore
-import { check_outros, group_outros, transition_out } from '#svelte/internal';
+import { unmount }            from 'svelte';
 
-import type { SvelteComponent }  from 'svelte';
+import { isObject }           from '#runtime/util/object';
+
+import type { Component }     from 'svelte';
+import type { Unsubscriber }  from 'svelte/store';
 
 /**
  * Various utilities to duck type / detect Svelte components and run outro transition while destroying a component
@@ -15,31 +17,57 @@ abstract class APIUtil
    }
 
    /**
-    * Provides basic duck typing to determine if the provided function is a constructor function for a Svelte
-    * component.
+    * Gets the HMR metadata associated with a Svelte 5 component function.
     *
-    * @param comp - Data to check as a Svelte component.
+    * @param comp - Data to check.
     *
-    * @returns Whether basic duck typing succeeds.
+    * @returns HMR metadata, if available.
     */
-   static isComponent(comp: unknown): comp is SvelteComponent
+   static getHMRMetadata(comp: Component<any>): object | undefined
    {
-      if (comp === null || comp === void 0 || typeof comp !== 'function') { return false; }
+      if (typeof comp !== 'function') { return void 0; }
 
-      // When using Vite in a developer build the SvelteComponent is wrapped in a ProxyComponent class.
-      // This class doesn't define methods on the prototype, so we must check if the constructor name
-      // starts with `Proxy<` as it provides the wrapped component as `Proxy<_wrapped component name_>`.
-      const prototypeName: unknown = comp?.prototype?.constructor?.name;
-
-      if (typeof prototypeName === 'string' && (prototypeName.startsWith('Proxy<') ||
-       prototypeName === 'ProxyComponent'))
+      for (const symbol of Object.getOwnPropertySymbols(comp))
       {
-         return true;
+         if (symbol.description !== 'hmr') { continue; }
+
+         const metadata = comp[symbol];
+
+         if (metadata !== null && typeof metadata === 'object' && typeof metadata.fn === 'function' &&
+          typeof metadata.update === 'function' && metadata.current !== null && typeof metadata.current === 'object')
+         {
+            return metadata;
+         }
       }
 
-      return typeof window !== 'undefined' ?
-       typeof comp?.prototype?.$destroy === 'function' && typeof comp?.prototype?.$on === 'function' : // client-side
-        typeof comp?.prototype?.render === 'function'; // server-side
+      return void 0;
+   }
+
+   /**
+    * Performs basic validation of a potential Svelte component type.
+    *
+    * @remarks
+    * Svelte 5 does not expose a runtime discriminator for compiled component functions. This check does not guarantee
+    * that the provided function is a valid Svelte component.
+    *
+    * @param comp - Data to check as a potential Svelte component.
+    *
+    * @returns Whether the provided data is a function.
+    */
+   static isComponent(comp: unknown): comp is Component<any>
+   {
+      if (typeof comp !== 'function') { return false; }
+
+      // Exclude async functions, generators, etc.
+      if (Object.prototype.toString.call(comp) !== '[object Function]') { return false; }
+
+      // Exclude classes, arrow functions, bound functions, etc.
+      const descriptor = Object.getOwnPropertyDescriptor(comp, 'prototype');
+
+      if (descriptor?.writable !== true) { return false; }
+
+      // Svelte 5 components receive an anchor and optionally props.
+      return comp.length === 1 || comp.length === 2;
    }
 
    /**
@@ -51,49 +79,52 @@ abstract class APIUtil
     */
    static isHMRProxy(comp: unknown): boolean
    {
-      const instanceName: string | undefined = comp?.constructor?.name;
-      if (typeof instanceName === 'string' && (instanceName.startsWith('Proxy<') || instanceName === 'ProxyComponent'))
+      if (!APIUtil.isComponent(comp)) { return false; }
+
+      let result = false;
+
+      for (const symbol of Object.getOwnPropertySymbols(comp))
       {
-         return true;
+         if (symbol.description !== 'hmr') { continue; }
+
+         const metadata = comp[symbol];
+
+         if (isObject(metadata) && typeof metadata.fn === 'function' && typeof metadata.update === 'function')
+         {
+            result = true;
+            break;
+         }
       }
 
-      // @ts-ignore
-      const prototypeName: unknown = comp?.prototype?.constructor?.name;
-      return typeof prototypeName === 'string' && (prototypeName.startsWith('Proxy<') ||
-       prototypeName === 'ProxyComponent');
+      return result;
    }
 
    /**
-    * Runs outro transition then destroys Svelte component.
-    *
-    * Workaround for https://github.com/sveltejs/svelte/issues/4056
+    * Runs outro transition then unmounts Svelte component.
     *
     * @param instance - A Svelte component.
     *
-    * @returns Promise returned after outro transition completed and component destroyed.
+    * @returns Promise returned after outro transition completed and component unmounted.
     */
-   static async outroAndDestroy(instance: SvelteComponent): Promise<void>
+   static async outroAndUnmount(instance: Component<any>): Promise<void>
    {
       if (instance === void 0 || instance === null) { return Promise.resolve(); }
 
-      return new Promise((resolve: () => void): void =>
-      {
-         if (instance?.$$?.fragment && instance?.$$?.fragment?.o)
-         {
-            group_outros();
-            transition_out(instance.$$.fragment, 0, 0, () =>
-            {
-               instance?.$destroy?.();
-               resolve();
-            });
-            check_outros();
-         }
-         else
-         {
-            instance?.$destroy?.();
-            resolve();
-         }
-      });
+      return unmount(instance, { outro: true });
+   }
+
+   /**
+    * Subscribes to HMR replacement of the given Svelte component function.
+    *
+    * @param comp - Svelte component function.
+    *
+    * @param callback - Post-replacement callback.
+    *
+    * @returns Unsubscribe function.
+    */
+   static subscribeHMR(comp: Component<any>, callback: () => void): Unsubscriber | undefined
+   {
+      const metadata = APIUtil.getHMRMetadata(comp);
    }
 }
 
