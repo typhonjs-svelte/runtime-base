@@ -25,6 +25,12 @@ declare function degToRad(deg: number): number;
  */
 declare class MathRandom {
   /**
+   * Private constructor to prevent instantiation.
+   *
+   * @private
+   */
+  private constructor();
+  /**
    * Returns a random inclusive integer.
    *
    * @param {number}   min - Minimum value.

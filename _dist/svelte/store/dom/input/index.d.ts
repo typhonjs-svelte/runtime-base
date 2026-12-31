@@ -5,6 +5,7 @@ import * as svelte_store from 'svelte/store';
  * {@link keyforward} action.
  */
 declare class KeyStore {
+  #private;
   /**
    * @param {Iterable<string>}  [keyNames] -
    *
@@ -94,21 +95,20 @@ declare class KeyStore {
    * @protected
    */
   protected _updateSubscribers(): void;
-  #private;
 }
 type KeyStoreOptions = {
   /**
    * Invoke `preventDefault` on key events.
    */
-  preventDefault?: boolean | undefined;
+  preventDefault?: boolean;
   /**
    * When true use `event.code` otherwise use `event.key` to get active key.
    */
-  useCode?: boolean | undefined;
+  useCode?: boolean;
   /**
    * Invoke `stopPropagation` on key events.
    */
-  stopPropagation?: boolean | undefined;
+  stopPropagation?: boolean;
 };
 
 export { KeyStore };

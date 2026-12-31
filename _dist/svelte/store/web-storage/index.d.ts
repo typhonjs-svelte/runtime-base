@@ -105,6 +105,16 @@ type StorageStores = {
 };
 
 /**
+ * Provides all Storage API enabled `localStorage` store helper functions. Data is serialized as JSON.
+ */
+declare const localStores: StorageStores;
+
+/**
+ * Provides all Storage API enabled `sessionStorage` store helper functions. Data is serialized as JSON.
+ */
+declare const sessionStores: StorageStores;
+
+/**
  * Provides the TRL web storage store API.
  */
 interface WebStorage {
@@ -190,15 +200,17 @@ interface WebStorage {
   stores<T>(regex?: RegExp): IterableIterator<Writable<T>>;
 }
 
+/** @import { WebStorage } from './types'; */
 /**
  * Provides the base Storage API store manager. It is recommended to use {@link TJSLocalStorage} &
  * {@link TJSSessionStorage} for standard browser local and session storage use cases. TJSWebStorage exists
  * to provide additional customization options for custom Storage API compatible storage instances and custom
  * serialization configuration.
  *
- * @implements {import('./types').WebStorage}
+ * @implements {WebStorage}
  */
 declare class TJSWebStorage implements WebStorage {
+  #private;
   /**
    * @param {import('./').StorageStores} storageStores - Provides a complete set of
    *        storage API store helper functions and the associated storage API instance and serializations strategy.
@@ -209,11 +221,11 @@ declare class TJSWebStorage implements WebStorage {
    *
    * @param {string}   key - Key to lookup in storage API.
    *
-   * @param {*}        [defaultValue] - A default value to return if key not present in session storage.
+   * @param {unknown}  [defaultValue] - A default value to return if key not present in session storage.
    *
-   * @returns {*} Value from session storage or if not defined any default value provided.
+   * @returns {unknown} Value from session storage or if not defined any default value provided.
    */
-  getItem(key: string, defaultValue?: any): any;
+  getItem(key: string, defaultValue?: unknown): unknown;
   /**
    * Returns the backing Svelte store for the given key; potentially sets a default value if the key
    * is not already set.
@@ -240,9 +252,9 @@ declare class TJSWebStorage implements WebStorage {
    *
    * @param {string}   key - Key to lookup in storage API.
    *
-   * @param {*}        value - A value to set for this key.
+   * @param {unknown}  value - A value to set for this key.
    */
-  setItem(key: string, value: any): void;
+  setItem(key: string, value: unknown): void;
   /**
    * Convenience method to swap a boolean value stored in storage API updating the associated store value.
    *
@@ -284,7 +296,6 @@ declare class TJSWebStorage implements WebStorage {
    * @yields {import('svelte/store').Writable<T>}
    */
   stores<T>(regex?: RegExp): IterableIterator<svelte_store.Writable<T>>;
-  #private;
 }
 
 /**
@@ -300,16 +311,6 @@ declare class TJSLocalStorage extends TJSWebStorage {
 declare class TJSSessionStorage extends TJSWebStorage {
   constructor();
 }
-
-/**
- * Provides all Storage API enabled `localStorage` store helper functions. Data is serialized as JSON.
- */
-declare const localStores: StorageStores;
-
-/**
- * Provides all Storage API enabled `sessionStorage` store helper functions. Data is serialized as JSON.
- */
-declare const sessionStores: StorageStores;
 
 export { TJSLocalStorage, TJSSessionStorage, TJSWebStorage, localStores, sessionStores, storeGenerator };
 export type { StorageDerived, StorageReadable, StorageStores, StorageWritable, WebStorage };

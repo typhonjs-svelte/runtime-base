@@ -9,16 +9,16 @@ import * as _runtime_data_compress from '@typhonjs-svelte/runtime-base/data/comp
  *
  * @param {import('#runtime/data/compress').InflateOptions} [opts.inflateOptions] - Inflate options.
  *
- * @returns {any} Inflated and unpacked data.
+ * @returns {unknown} Inflated and unpacked data.
  */
 declare function inflateAndUnpack(
   data: Uint8Array,
   {
     inflateOptions,
   }?: {
-    inflateOptions?: _runtime_data_compress.InflateOptions<ArrayBufferLike> | undefined;
+    inflateOptions?: _runtime_data_compress.InflateOptions;
   },
-): any;
+): unknown;
 
 /**
  * Converts Base64 string to Uint8Array / inflates then unpacks with MessagePack. This function is the inverse of
@@ -30,22 +30,24 @@ declare function inflateAndUnpack(
  *
  * @param {import('#runtime/data/compress').InflateOptions} [opts.inflateOptions] - Inflate options.
  *
- * @returns {any} Inflated and unpacked data.
+ * @returns {unknown} Inflated and unpacked data.
  */
 declare function inflateAndUnpackB64(
   data: string,
   {
     inflateOptions,
   }?: {
-    inflateOptions?: _runtime_data_compress.InflateOptions<ArrayBufferLike> | undefined;
+    inflateOptions?: _runtime_data_compress.InflateOptions;
   },
-): any;
+): unknown;
 
 /**
  * Packs given data with MessagePack then deflates / compresses with Zlib. The inverse function to inflate is
  * `inflateAndUnpack`.
  *
- * @param {any}   data - Any data.
+ * @template {unknown} T
+ *
+ * @param {T}   data - Any data.
  *
  * @param {object}   [opts] - Optional parameters.
  *
@@ -53,12 +55,12 @@ declare function inflateAndUnpackB64(
  *
  * @returns {Uint8Array} Packed and compressed data.
  */
-declare function packAndDeflate(
-  data: any,
+declare function packAndDeflate<T extends unknown>(
+  data: T,
   {
     deflateOptions,
   }?: {
-    deflateOptions?: _runtime_data_compress.DeflateOptions | undefined;
+    deflateOptions?: _runtime_data_compress.DeflateOptions;
   },
 ): Uint8Array;
 
@@ -66,7 +68,9 @@ declare function packAndDeflate(
  * Packs given data with MessagePack then deflates / compresses with Zlib then converts the Uint8Array to a Base64
  * string. The inverse function to inflate is `inflateAndUnpackB64`.
  *
- * @param {any}   data - Any data.
+ * @template {unknown} T
+ *
+ * @param {T}   data - Any data.
  *
  * @param {object}   [opts] - Optional parameters.
  *
@@ -76,14 +80,14 @@ declare function packAndDeflate(
  *
  * @returns {string} Packed / compressed / Base64 string.
  */
-declare function packAndDeflateB64(
-  data: any,
+declare function packAndDeflateB64<T extends unknown>(
+  data: T,
   {
     deflateOptions,
     urlsafe,
   }?: {
-    deflateOptions?: _runtime_data_compress.DeflateOptions | undefined;
-    urlsafe?: boolean | undefined;
+    deflateOptions?: _runtime_data_compress.DeflateOptions;
+    urlsafe?: boolean;
   },
 ): string;
 

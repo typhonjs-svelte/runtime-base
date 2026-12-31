@@ -57,6 +57,8 @@ declare namespace ResizeObserverData {
  * via Svelte.
  */
 declare class ResizeObserverManager {
+  #private;
+  constructor();
   /**
    * Add an {@link HTMLElement} and {@link ResizeObserverData.ResizeTarget} instance for monitoring. Create cached
    * style attributes for the given element include border & padding dimensions for offset width / height calculations.
@@ -101,7 +103,6 @@ declare class ResizeObserverManager {
    * @param {HTMLElement} el - A HTML element.
    */
   updateCache(el: HTMLElement): void;
-  #private;
 }
 
 export { ResizeObserverData, ResizeObserverManager };

@@ -13,6 +13,9 @@ import { localize } from '@typhonjs-svelte/runtime-base/util/i18n';
  */
 function popoverTooltip(node, { tooltip, ariaLabel = false })
 {
+   /**
+    * Sets the tooltip attributes.
+    */
    function setAttributes()
    {
       if (typeof tooltip === 'string')

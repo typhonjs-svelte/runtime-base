@@ -19,11 +19,11 @@ type TooltipOptions = {
   /**
    * Tooltip value or language key.
    */
-  tooltip?: string | undefined;
+  tooltip?: string;
   /**
    * When true, the tooltip value is also set to the `aria-label` attribute.
    */
-  ariaLabel?: boolean | undefined;
+  ariaLabel?: boolean;
 };
 
 export { popoverTooltip };

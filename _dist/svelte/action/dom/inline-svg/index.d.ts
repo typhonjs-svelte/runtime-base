@@ -36,7 +36,7 @@ interface InlineSvgOptions {
 /**
  * Svelte action for dynamically inlining remote SVG into the DOM using `fetch`.
  *
- * *⚠ SECURITY WARNING - XSS RISK*
+ * \*⚠ SECURITY WARNING - XSS RISK*
  * ------------------------------------------------------------
  * This action does NOT sanitize the fetched SVG or remote file. Inline SVG is treated like live DOM and can execute
  * scripts. Untrusted SVG can lead to full cross-site scripting (XSS).

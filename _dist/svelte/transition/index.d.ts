@@ -1,5 +1,6 @@
 import * as svelte_transition from 'svelte/transition';
 import * as _runtime_svelte_easing from '@typhonjs-svelte/runtime-base/svelte/easing';
+import * as svelte_animation from 'svelte/animation';
 
 /**
  * Provides a rotate transition. For options `easing` is applied to the rotate transition. The default easing is
@@ -28,11 +29,11 @@ import * as _runtime_svelte_easing from '@typhonjs-svelte/runtime-base/svelte/ea
 declare function rotate(
   node: HTMLElement,
   options?: {
-    delay?: number | undefined;
-    duration?: number | undefined;
-    easing?: _runtime_svelte_easing.EasingReference | undefined;
-    end?: number | undefined;
-    initial?: number | undefined;
+    delay?: number;
+    duration?: number;
+    easing?: _runtime_svelte_easing.EasingReference;
+    end?: number;
+    initial?: number;
   },
 ): svelte_transition.TransitionConfig;
 
@@ -70,13 +71,13 @@ declare function rotate(
 declare function rotateFade(
   node: HTMLElement,
   options?: {
-    delay?: number | undefined;
-    duration?: number | undefined;
-    easing?: _runtime_svelte_easing.EasingReference | undefined;
-    easingFade?: _runtime_svelte_easing.EasingReference | undefined;
-    easingRotate?: _runtime_svelte_easing.EasingReference | undefined;
-    end?: number | undefined;
-    initial?: number | undefined;
+    delay?: number;
+    duration?: number;
+    easing?: _runtime_svelte_easing.EasingReference;
+    easingFade?: _runtime_svelte_easing.EasingReference;
+    easingRotate?: _runtime_svelte_easing.EasingReference;
+    end?: number;
+    initial?: number;
   },
 ): svelte_transition.TransitionConfig;
 
@@ -108,12 +109,12 @@ declare function rotateFade(
 declare function slideFade(
   node: HTMLElement,
   options?: {
-    axis?: 'x' | 'y' | undefined;
-    delay?: number | undefined;
-    duration?: number | undefined;
-    easing?: _runtime_svelte_easing.EasingReference | undefined;
-    easingFade?: _runtime_svelte_easing.EasingReference | undefined;
-    easingSlide?: _runtime_svelte_easing.EasingReference | undefined;
+    axis?: 'x' | 'y';
+    delay?: number;
+    duration?: number;
+    easing?: _runtime_svelte_easing.EasingReference;
+    easingFade?: _runtime_svelte_easing.EasingReference;
+    easingSlide?: _runtime_svelte_easing.EasingReference;
   },
 ): svelte_transition.TransitionConfig;
 
@@ -121,23 +122,23 @@ declare function slideFade(
  * Converts a Svelte transition to an animation. Both transitions & animations use the same CSS / styles solution and
  * resulting data so wrap the transition function with the signature of an animation.
  *
- * @param {(node: Element, ...rest: any[]) => import('svelte/transition').TransitionConfig} fn -
+ * @param {(node: Element, params?: object) => import('svelte/transition').TransitionConfig} fn -
  *        A Svelte transition function.
  *
  * @returns {(
  *    node: Element,
  *    data: { from: DOMRect, to: DOMRect },
- *    ...rest: any
+ *    params?: object
  * ) => import('svelte/animation').AnimationConfig} - Transition function converted to an animation.
  */
-declare function toAnimation(fn: (node: Element, ...rest: any[]) => svelte_transition.TransitionConfig): (
+declare function toAnimation(fn: (node: Element, params?: object) => svelte_transition.TransitionConfig): (
   node: Element,
   data: {
     from: DOMRect;
     to: DOMRect;
   },
-  ...rest: any
-) => any;
+  params?: object,
+) => svelte_animation.AnimationConfig;
 
 /**
  * Provides static data useful for handling custom props / options to components that allow dynamic configuration of
@@ -146,19 +147,17 @@ declare function toAnimation(fn: (node: Element, ...rest: any[]) => svelte_trans
  * @ignore
  */
 declare class TJSDefaultTransition {
+  #private;
   /**
    * @returns {() => undefined} Default empty transition.
    */
   static get default(): () => undefined;
   /**
-   * @returns {{}} Default empty options.
+   * @returns {Record<string, string>} Default empty options.
    */
-  static get options(): {};
+  static get options(): Record<string, string>;
 }
 
-/**
- * Defines the shape of a transition function.
- */
 type TransitionFunction = (node: Element, namedParameters?: object) => svelte_transition.TransitionConfig;
 
 export { TJSDefaultTransition, rotate, rotateFade, slideFade, toAnimation };

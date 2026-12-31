@@ -6,6 +6,7 @@
  * tracking them separately the used result can be responsive in the short term and accurate in the long term.
  */
 declare class TJSVelocityTrack {
+  #private;
   /**
    * Creates a velocity tracker instance.
    *
@@ -16,7 +17,15 @@ declare class TJSVelocityTrack {
    * @param {number}   [opts.scaleTime=1000] - Scales velocity calculation to new time frame. 1000 is velocity per
    *                                           second.
    */
-  constructor({ resetDeltaTime, scaleTime }?: { resetDeltaTime?: number | undefined; scaleTime?: number | undefined });
+  constructor({ resetDeltaTime, scaleTime }?: { resetDeltaTime?: number; scaleTime?: number });
+  /**
+   * @returns {number} Gets `resetDeltaTime`.
+   */
+  get resetDeltaTime(): number;
+  /**
+   * @returns {number} Gets `scaleTime`.
+   */
+  get scaleTime(): number;
   /**
    * Sets `resetDeltaTime`.
    *
@@ -24,19 +33,11 @@ declare class TJSVelocityTrack {
    */
   set resetDeltaTime(resetDeltaTime: number);
   /**
-   * @returns {number} Gets `resetDeltaTime`.
-   */
-  get resetDeltaTime(): number;
-  /**
    * Sets `scaleTime`.
    *
    * @param {number}   scaleTime - Scales velocity calculation to new time frame. 1000 is velocity per second.
    */
   set scaleTime(scaleTime: number);
-  /**
-   * @returns {number} Gets `scaleTime`.
-   */
-  get scaleTime(): number;
   /**
    * Resets velocity tracking data.
    *
@@ -82,7 +83,6 @@ declare class TJSVelocityTrack {
     y: number;
     z: number;
   };
-  #private;
 }
 
 export { TJSVelocityTrack };

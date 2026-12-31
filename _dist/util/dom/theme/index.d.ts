@@ -7,6 +7,11 @@ import * as svelte_store from 'svelte/store';
  * This is an API stub class that is a no-op implementation. TODO: More documentation on the stubbing process.
  */
 declare class ThemeObserver {
+  #private;
+  /**
+   * @hideconstructor
+   */
+  constructor();
   /**
    * @returns {Readonly<({
    *    themeName: Readonly<import('svelte/store').Readable<string>>
@@ -49,7 +54,7 @@ declare class ThemeObserver {
     {
       strict,
     }?: {
-      strict?: boolean | undefined;
+      strict?: boolean;
     },
   ): boolean;
   /**
@@ -74,9 +79,9 @@ declare class ThemeObserver {
     strict,
   }: {
     element: Element | EventTarget;
-    output?: Set<string> | undefined;
-    override?: boolean | undefined;
-    strict?: boolean | undefined;
+    output?: Set<string>;
+    override?: boolean;
+    strict?: boolean;
   }): Iterable<string>;
 }
 

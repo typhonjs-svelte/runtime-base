@@ -151,13 +151,13 @@ function slideFade(node, options)
  * Converts a Svelte transition to an animation. Both transitions & animations use the same CSS / styles solution and
  * resulting data so wrap the transition function with the signature of an animation.
  *
- * @param {(node: Element, ...rest: any[]) => import('svelte/transition').TransitionConfig} fn -
+ * @param {(node: Element, params?: object) => import('svelte/transition').TransitionConfig} fn -
  *        A Svelte transition function.
  *
  * @returns {(
  *    node: Element,
  *    data: { from: DOMRect, to: DOMRect },
- *    ...rest: any
+ *    params?: object
  * ) => import('svelte/animation').AnimationConfig} - Transition function converted to an animation.
  */
 function toAnimation(fn)
@@ -183,7 +183,7 @@ class TJSDefaultTransition
    static get default() { return this.#default; }
 
    /**
-    * @returns {{}} Default empty options.
+    * @returns {Record<string, string>} Default empty options.
     */
    static get options() { return this.#options; }
 }

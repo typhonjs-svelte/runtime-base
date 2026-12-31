@@ -4,14 +4,19 @@
  * Note: Global debugging can be enabled by setting `A11yHelper.debug = true`.
  */
 declare class A11yHelper {
+  #private;
   /**
-   * @param {boolean}  debug - Global debug enabled
+   * @private
    */
-  static set debug(debug: boolean);
+  private constructor();
   /**
    * @returns {boolean} Global debugging enabled.
    */
   static get debug(): boolean;
+  /**
+   * @param {boolean}  debug - Global debug enabled
+   */
+  static set debug(debug: boolean);
   /**
    * Runs a media query to determine if the user / OS configuration is set up for reduced motion / animation.
    *
@@ -100,11 +105,11 @@ declare class A11yHelper {
     focusEl,
     debug,
   }: {
-    event?: MouseEvent | KeyboardEvent | undefined;
-    debug?: boolean | undefined;
-    focusEl?: string | FocusableElement | undefined;
-    x?: number | undefined;
-    y?: number | undefined;
+    event?: KeyboardEvent | MouseEvent;
+    debug?: boolean;
+    focusEl?: FocusableElement | string;
+    x?: number;
+    y?: number;
   }): A11yFocusSource;
   /**
    * Returns first focusable element within a specified element.
@@ -138,8 +143,8 @@ declare class A11yHelper {
       anchorHref,
       ignoreClasses,
     }?: {
-      anchorHref?: boolean | undefined;
-      ignoreClasses?: Iterable<string> | undefined;
+      anchorHref?: boolean;
+      ignoreClasses?: Iterable<string>;
     },
   ): boolean;
   /**
@@ -182,62 +187,51 @@ declare class A11yHelper {
    */
   static isParentHidden(element: Element, stopElement?: Element): boolean;
 }
-/**
- * A focusable element; either HTMLElement or SvgElement.
- */
 type FocusableElement = Element & HTMLOrSVGElement;
-/**
- * Options for {@link A11yHelper.getFirstFocusableElement},
- * {@link A11yHelper.getFocusableElements}, and {@link A11yHelper.getLastFocusableElement}.
- */
 type FocusableElementOptions = {
   /**
    * When true anchors must have an HREF; default: `true`.
    */
-  anchorHref?: boolean | undefined;
+  anchorHref?: boolean;
   /**
    * Iterable list of classes to ignore elements.
    */
-  ignoreClasses?: Iterable<string> | undefined;
+  ignoreClasses?: Iterable<string>;
   /**
    * Set of elements to ignore.
    */
-  ignoreElements?: Set<Element> | undefined;
+  ignoreElements?: Set<Element>;
   /**
    * When true elements with hidden parents will be removed;
    * default: `false`.
    */
-  parentHidden?: boolean | undefined;
+  parentHidden?: boolean;
   /**
    * Custom list of focusable selectors for `querySelectorAll`.
    */
-  selectors?: string | undefined;
+  selectors?: string;
 };
-/**
- * Provides essential data to return focus to an HTMLElement / SVGElement after a
- * series of UI actions like working with context menus and modal dialogs.
- */
 type A11yFocusSource = {
   /**
    * When true logs to console the actions taken in {@link A11yHelper.applyFocusSource}.
    */
-  debug?: boolean | undefined;
+  debug?: boolean;
   /**
    * List of targets to attempt to focus.
    */
-  focusEl?: Iterable<string | FocusableElement> | undefined;
+  focusEl?: Iterable<FocusableElement | string>;
   /**
    * The source of the event: 'keyboard' for instance.
    */
-  source?: string | undefined;
+  source?: string;
   /**
    * Potential X coordinate of initial event.
    */
-  x?: number | undefined;
+  x?: number;
   /**
    * Potential Y coordinate of initial event.
    */
-  y?: number | undefined;
+  y?: number;
 };
 
 export { A11yHelper };

@@ -11,7 +11,7 @@ import { toUint8Array, fromUint8Array } from '@typhonjs-svelte/runtime-base/data
  *
  * @param {import('#runtime/data/compress').InflateOptions} [opts.inflateOptions] - Inflate options.
  *
- * @returns {any} Inflated and unpacked data.
+ * @returns {unknown} Inflated and unpacked data.
  */
 function inflateAndUnpack(data, { inflateOptions } = {})
 {
@@ -28,7 +28,7 @@ function inflateAndUnpack(data, { inflateOptions } = {})
  *
  * @param {import('#runtime/data/compress').InflateOptions} [opts.inflateOptions] - Inflate options.
  *
- * @returns {any} Inflated and unpacked data.
+ * @returns {unknown} Inflated and unpacked data.
  */
 function inflateAndUnpackB64(data, { inflateOptions } = {})
 {
@@ -39,7 +39,9 @@ function inflateAndUnpackB64(data, { inflateOptions } = {})
  * Packs given data with MessagePack then deflates / compresses with Zlib. The inverse function to inflate is
  * `inflateAndUnpack`.
  *
- * @param {any}   data - Any data.
+ * @template {unknown} T
+ *
+ * @param {T}   data - Any data.
  *
  * @param {object}   [opts] - Optional parameters.
  *
@@ -56,7 +58,9 @@ function packAndDeflate(data, { deflateOptions } = {})
  * Packs given data with MessagePack then deflates / compresses with Zlib then converts the Uint8Array to a Base64
  * string. The inverse function to inflate is `inflateAndUnpackB64`.
  *
- * @param {any}   data - Any data.
+ * @template {unknown} T
+ *
+ * @param {T}   data - Any data.
  *
  * @param {object}   [opts] - Optional parameters.
  *

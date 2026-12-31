@@ -26,6 +26,7 @@ interface Options {
   largeBigIntToString?: boolean;
   useBigIntExtension?: boolean;
   encodeUndefinedAsNil?: boolean;
+  skipValues?: any[] | { includes(value: any): boolean };
   maxSharedStructures?: number;
   maxOwnStructures?: number;
   mapAsEmptyObject?: boolean;
@@ -34,7 +35,7 @@ interface Options {
   writeFunction?: () => any;
   /** @deprecated use int64AsType: 'number' */
   int64AsNumber?: boolean;
-  int64AsType?: 'bigint' | 'number' | 'string';
+  int64AsType?: 'bigint' | 'number' | 'string' | 'auto';
   shouldShareStructure?: (keys: string[]) => boolean;
   getStructures?(): {}[];
   saveStructures?(structures: {}[]): boolean | void;

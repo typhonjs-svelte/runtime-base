@@ -30,7 +30,7 @@ function applyScroll(node, options = {})
    /** @type {import('#runtime/svelte/store/util').MinimalWritable<number>} */
    let storeLeft, storeTop;
 
-   /** @type {Function} */
+   /** @type {import('svelte/store').Unsubscriber} */
    let unsubscribeLeft, unsubscribeTop;
 
    /**
@@ -129,9 +129,11 @@ function applyScroll(node, options = {})
 
    return {
       /**
+       * Update options.
+       *
        * @param {import('./types').DOMPropActionOptions.ApplyScroll} newOptions - New options.
        */
-      update: (newOptions) => setOptions(newOptions),
+      update: (newOptions) => { setOptions(newOptions); },
 
       destroy: () =>
       {
@@ -166,7 +168,7 @@ function applyScroll(node, options = {})
  *
  * @param {HTMLDetailsElement} details - The `details` element.
  *
- * @param {import('./types').DOMPropActionOptions.ToggleDetails} - Options.
+ * @param {import('./types').DOMPropActionOptions.ToggleDetails} options - Options.
  *
  * @returns {import('svelte/action').ActionReturn<import('./types').DOMPropActionOptions.ToggleDetails>} Lifecycle
  *          functions.

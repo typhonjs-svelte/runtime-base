@@ -1,7 +1,7 @@
 /**
  * Provides utility functions for retrieving data about images.
  */
-declare class ImageData {
+declare class ImageInfo {
   /**
    * Loads given URLs into image elements returning those that resolved with width & height dimensions. This is useful
    * when the size of an image is necessary before usage.
@@ -37,8 +37,8 @@ declare class ImageData {
       accessor,
       warn,
     }?: {
-      accessor?: string | undefined;
-      warn?: boolean | undefined;
+      accessor?: string;
+      warn?: boolean;
     },
   ): Promise<{
     fulfilled: {
@@ -60,12 +60,7 @@ declare class ImageData {
  * Note: to enable debugging / log statements set the static `logging` variable to true.
  */
 declare class ManagedPromise {
-  /**
-   * Sets global logging enabled state.
-   *
-   * @param {boolean}  logging - New logging enabled state.
-   */
-  static set logging(logging: boolean);
+  #private;
   /**
    * @returns {boolean} Whether global logging is enabled.
    */
@@ -79,6 +74,12 @@ declare class ManagedPromise {
    */
   get isProcessing(): boolean;
   /**
+   * Sets global logging enabled state.
+   *
+   * @param {boolean}  logging - New logging enabled state.
+   */
+  static set logging(logging: boolean);
+  /**
    * Resolves any current Promise with undefined and creates a new current Promise.
    *
    * @template T
@@ -89,30 +90,29 @@ declare class ManagedPromise {
    *
    * @returns {Promise<T>} The new current managed Promise.
    */
-  create<T>({ reuse }?: { reuse?: boolean | undefined }): Promise<T>;
+  create<T>({ reuse }?: { reuse?: boolean }): Promise<T>;
   /**
    * Gets the current Promise if any.
    *
-   * @returns {Promise<any>} Current Promise.
+   * @returns {Promise<unknown>} Current Promise.
    */
-  get(): Promise<any>;
+  get(): Promise<unknown>;
   /**
    * Rejects the current Promise if applicable.
    *
-   * @param {*}  [result] - Result to reject.
+   * @param {unknown}  [result] - Result to reject.
    *
    * @returns {boolean} Was the promise rejected.
    */
-  reject(result?: any): boolean;
+  reject(result?: unknown): boolean;
   /**
    * Resolves the current Promise if applicable.
    *
-   * @param {*}  [result] - Result to resolve.
+   * @param {unknown}  [result] - Result to resolve.
    *
    * @returns {boolean} Was the promise resolved.
    */
-  resolve(result?: any): boolean;
-  #private;
+  resolve(result?: unknown): boolean;
 }
 
-export { ImageData, ManagedPromise };
+export { ImageInfo, ManagedPromise };

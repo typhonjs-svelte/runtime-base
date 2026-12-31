@@ -4,7 +4,7 @@ import { CrossRealm } from '@typhonjs-svelte/runtime-base/util/realm';
 /**
  * Provides utility functions for retrieving data about images.
  */
-class ImageData
+class ImageInfo
 {
    /**
     * Loads given URLs into image elements returning those that resolved with width & height dimensions. This is useful
@@ -50,7 +50,7 @@ class ImageData
          {
             if (warn)
             {
-               console.warn('ImageData.getDimensions warning: Failed to locate target URL.');
+               console.warn('ImageInfo.getDimensions warning: Failed to locate target URL.');
             }
 
             continue;
@@ -99,7 +99,14 @@ class ManagedPromise
    /** @type {boolean} */
    static #logging = false;
 
-   /** @type {{ isProcessing?: boolean, promise?: Promise, reject: Function, resolve: Function }} */
+   /**
+    * @type {({
+    *    isProcessing?: boolean,
+    *    promise?: Promise,
+    *    reject: (reason?: unknown) => void,
+    *    resolve: (value?: unknown) => void
+    * })}
+    */
    #current;
 
    /**
@@ -200,7 +207,7 @@ class ManagedPromise
    /**
     * Gets the current Promise if any.
     *
-    * @returns {Promise<any>} Current Promise.
+    * @returns {Promise<unknown>} Current Promise.
     */
    get()
    {
@@ -210,7 +217,7 @@ class ManagedPromise
    /**
     * Rejects the current Promise if applicable.
     *
-    * @param {*}  [result] - Result to reject.
+    * @param {unknown}  [result] - Result to reject.
     *
     * @returns {boolean} Was the promise rejected.
     */
@@ -265,7 +272,7 @@ class ManagedPromise
    /**
     * Resolves the current Promise if applicable.
     *
-    * @param {*}  [result] - Result to resolve.
+    * @param {unknown}  [result] - Result to resolve.
     *
     * @returns {boolean} Was the promise resolved.
     */
@@ -318,5 +325,5 @@ class ManagedPromise
    }
 }
 
-export { ImageData, ManagedPromise };
+export { ImageInfo, ManagedPromise };
 //# sourceMappingURL=index.js.map

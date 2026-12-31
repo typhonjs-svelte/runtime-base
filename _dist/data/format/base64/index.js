@@ -9,7 +9,7 @@
  *
  * @author Dan Kogai (https://github.com/dankogai)
  */
-const version = '3.9.8';
+const version = '3.9.11';
 /**
  * @deprecated use lowercase `version`.
  */
@@ -26,7 +26,6 @@ const b64tab = ((a) => {
 const _fromCC = String.fromCharCode.bind(String);
 const _mkUriSafe = (src) => src
     .replace(/=/g, '').replace(/[+\/]/g, (m0) => m0 == '+' ? '-' : '_');
-const _tidyB64 = (s) => s.replace(/[^A-Za-z0-9\+\/]/g, '');
 /**
  * polyfill version of `btoa`
  */
@@ -76,6 +75,9 @@ const fromUint8Array = (u8a, urlsafe = false) => urlsafe ? _mkUriSafe(_fromUint8
 const cb_utob = (c) => {
     if (c.length < 2) {
         var cc = c.charCodeAt(0);
+        // a lone surrogate becomes U+FFFD, as TextEncoder does
+        if (cc >= 0xD800 && cc <= 0xDFFF)
+            cc = 0xFFFD;
         return cc < 0x80 ? c
             : cc < 0x800 ? (_fromCC(0xc0 | (cc >>> 6))
                 + _fromCC(0x80 | (cc & 0x3f)))
@@ -150,7 +152,8 @@ const btou = (b) => b.replace(re_btou, cb_btou);
  */
 const atobPolyfill = (asc) => {
     // console.log('polyfilled');
-    asc = asc.replace(/\s+/g, '');
+    // like atob, skip ASCII whitespace only
+    asc = asc.replace(/[\t\n\f\r ]+/g, '');
     // checked by hand: a regexp that matches the whole string overflows
     // the stack on large input (#200)
     const pad = asc.slice(-2) === '==' ? 2 : asc.slice(-1) === '=' ? 1 : 0;
@@ -183,10 +186,9 @@ const atobPolyfill = (asc) => {
  * @param {String} asc Base64-encoded string
  * @returns {string} binary string
  */
-const _atob = typeof atob === 'function' ? (asc) => atob(_tidyB64(asc))
+const _atob = typeof atob === 'function' ? (asc) => atob(asc)
     : atobPolyfill;
-const _atobTidied = typeof atob === 'function' ? (asc) => atob(asc)
-    : atobPolyfill;
+const _atobTidied = _atob;
 //
 const _toUint8Array = typeof Uint8Array.fromBase64 === 'function'
     ? (a) => Uint8Array.fromBase64(a) : (a) => {
@@ -203,7 +205,22 @@ const toUint8Array = (a) => _toUint8Array(_unURI(a));
 const _decode = _TD
     ? (a) => _TD.decode(_toUint8Array(a))
     : (a) => btou(_atobTidied(a));
-const _unURI = (a) => _tidyB64(a.replace(/[-_]/g, (m0) => m0 == '-' ? '+' : '/'));
+const _unURI = (a) => {
+    // like atob, skip ASCII whitespace only; reject anything else
+    // outside the (standard or URL-safe) alphabet instead of
+    // silently stripping it (GHSA-x596-vp4f-f58g)
+    const s = a.replace(/[\t\n\f\r ]+/g, '');
+    // the padding is taken off by hand: /=+$/ takes quadratic time on a
+    // long run of '=' that is not at the end
+    const pad = s.slice(-2) === '==' ? 2 : s.slice(-1) === '=' ? 1 : 0;
+    const data = pad ? s.slice(0, -pad) : s, rem = data.length & 3;
+    // any '=' left in data, a third one at the end included, is rejected
+    if (/[^A-Za-z0-9+\/\-_]/.test(data)
+        || (/[+\/]/.test(data) && /[-_]/.test(data))
+        || rem === 1 || (pad && pad + rem !== 4))
+        throw new TypeError('malformed base64.');
+    return data.replace(/[-_]/g, (m0) => m0 == '-' ? '+' : '/');
+};
 /**
  * converts a Base64 string to a UTF-8 string.
  * @param {String} src Base64 string.  Both normal and URL-safe are supported
@@ -217,11 +234,13 @@ const decode = (src) => _decode(_unURI(src));
 const isValid = (src) => {
     if (typeof src !== 'string')
         return false;
-    const s = src.replace(/\s+/g, '').replace(/={0,2}$/, '');
-    // a data length of 4n+1 cannot encode a whole number of bytes (#197)
-    if (s.length % 4 === 1)
+    try {
+        _unURI(src);
+        return true;
+    }
+    catch (_a) {
         return false;
-    return !/[^\s0-9a-zA-Z\+/]/.test(s) || !/[^\s0-9a-zA-Z\-_]/.test(s);
+    }
 };
 //
 const _noEnum = (v) => {

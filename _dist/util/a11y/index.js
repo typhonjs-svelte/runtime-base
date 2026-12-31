@@ -318,7 +318,7 @@ class A11yHelper
             throw new TypeError(`A11yHelper.getFocusSource error: 'event' not defined and 'y' is not a number.`);
          }
 
-         const result = {
+         const focusResult = {
             debug,
             focusEl: focusEl !== void 0 ? [focusEl] : void 0,
             x,
@@ -327,10 +327,10 @@ class A11yHelper
 
          if (debugEnabled)
          {
-            console.debug(`A11yHelper.getFocusSource debug: generated 'focusSource' without event: `, result);
+            console.debug(`A11yHelper.getFocusSource debug: generated 'focusSource' without event: `, focusResult);
          }
 
-         return result;
+         return focusResult;
       }
 
       // Perform duck typing on event constructor name.

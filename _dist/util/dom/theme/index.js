@@ -1,6 +1,8 @@
 import { CrossRealm } from '@typhonjs-svelte/runtime-base/util/realm';
 import { writable } from 'svelte/store';
 
+/* eslint-disable */
+
 /**
  * Provides reactive observation of any platform theme.
  *

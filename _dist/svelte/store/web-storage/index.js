@@ -153,13 +153,15 @@ sessionStores.readable;
  */
 sessionStores.writable;
 
+/** @import { WebStorage } from './types'; */
+
 /**
  * Provides the base Storage API store manager. It is recommended to use {@link TJSLocalStorage} &
  * {@link TJSSessionStorage} for standard browser local and session storage use cases. TJSWebStorage exists
  * to provide additional customization options for custom Storage API compatible storage instances and custom
  * serialization configuration.
  *
- * @implements {import('./types').WebStorage}
+ * @implements {WebStorage}
  */
 class TJSWebStorage
 {
@@ -169,8 +171,8 @@ class TJSWebStorage
    /**
     * @type {(Map<string, {
     *    store: import('svelte/store').Writable,
-    *    deserialize?: (value: string, ...rest: any[]) => any,
-    *    serialize?: (value: any, ...rest: any[]) => string
+    *    deserialize?: (value: string, ...rest: unknown[]) => unknown,
+    *    serialize?: (value: unknown, ...rest: unknown[]) => string
     * }>)}
     */
    #stores = new Map();
@@ -208,7 +210,7 @@ class TJSWebStorage
             defaultValue = deserialize(value);
          }
       }
-      catch (err) { /**/ }
+      catch { /**/ }
 
       const writable = storageStores?.writable ?? this.#storageStores.writable;
 
@@ -218,7 +220,7 @@ class TJSWebStorage
    /**
     * @param {string}   key - Storage key.
     *
-    * @returns {(value: string, ...rest: any[]) => any} Deserialize function.
+    * @returns {(value: string, ...rest: unknown[]) => unknown} Deserialize function.
     */
    #getDeserialize(key)
    {
@@ -228,7 +230,7 @@ class TJSWebStorage
    /**
     * @param {string}   key - Storage key.
     *
-    * @returns {(value: any, ...rest: any[]) => string} Serialize function.
+    * @returns {(value: unknown, ...rest: unknown[]) => string} Serialize function.
     */
    #getSerialize(key)
    {
@@ -270,9 +272,9 @@ class TJSWebStorage
     *
     * @param {string}   key - Key to lookup in storage API.
     *
-    * @param {*}        [defaultValue] - A default value to return if key not present in session storage.
+    * @param {unknown}  [defaultValue] - A default value to return if key not present in session storage.
     *
-    * @returns {*} Value from session storage or if not defined any default value provided.
+    * @returns {unknown} Value from session storage or if not defined any default value provided.
     */
    getItem(key, defaultValue)
    {
@@ -286,7 +288,7 @@ class TJSWebStorage
          {
             value = this.#getDeserialize(key)(storageValue);
          }
-         catch (err)
+         catch
          {
             value = defaultValue;
          }
@@ -300,7 +302,7 @@ class TJSWebStorage
             // If there is no existing storage value and defaultValue is defined the storage value needs to be set.
             this.#storageStores.storage.setItem(key, newValue);
          }
-         catch (err) { /* */ }
+         catch { /* */ }
       }
 
       return value;
@@ -340,7 +342,7 @@ class TJSWebStorage
     *
     * @param {string}   key - Key to lookup in storage API.
     *
-    * @param {*}        value - A value to set for this key.
+    * @param {unknown}  value - A value to set for this key.
     */
    setItem(key, value)
    {
@@ -367,7 +369,7 @@ class TJSWebStorage
       {
          currentValue = !!this.#getDeserialize(key)(this.#storageStores.storage.getItem(key));
       }
-      catch (err) { /**/ }
+      catch { /**/ }
 
       const newValue = typeof currentValue === 'boolean' ? !currentValue : false;
 

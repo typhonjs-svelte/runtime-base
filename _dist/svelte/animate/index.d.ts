@@ -24,7 +24,7 @@ import * as svelte_animate from 'svelte/animate';
  *    {#each someData as entry (entry.id)}
  *       <section animate:flipWithEvents />
  *    {/each}
-
+ *
  * @example <caption>With optional store</caption>
  * const isAnimating = writable(false);
  * const flipWithEvents = animateEvents(flip, isAnimating);
@@ -38,7 +38,7 @@ import * as svelte_animate from 'svelte/animate';
  * @param {(
  *    node: Element,
  *    data: { from: DOMRect, to: DOMRect },
- *    ...rest: any
+ *    params?: object
  * ) => import('svelte/animate').AnimationConfig} fn - A Svelte animation function.
  *
  * @param {import('#runtime/svelte/store/util').MinimalWritable<boolean>} [store] - An optional boolean minimal
@@ -47,7 +47,7 @@ import * as svelte_animate from 'svelte/animate';
  * @returns {(
  *    node: Element,
  *    data: { from: DOMRect, to: DOMRect },
- *    ...rest: any
+ *    params?: object
  * ) => import('svelte/animate').AnimationConfig} Wrapped animation function.
  */
 declare function animateEvents(
@@ -57,7 +57,7 @@ declare function animateEvents(
       from: DOMRect;
       to: DOMRect;
     },
-    ...rest: any
+    params?: object,
   ) => svelte_animate.AnimationConfig,
   store?: _runtime_svelte_store_util.MinimalWritable<boolean>,
 ): (
@@ -66,7 +66,7 @@ declare function animateEvents(
     from: DOMRect;
     to: DOMRect;
   },
-  ...rest: any
+  params?: object,
 ) => svelte_animate.AnimationConfig;
 
 export { animateEvents };

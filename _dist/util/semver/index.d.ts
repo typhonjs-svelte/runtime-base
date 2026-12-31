@@ -29,7 +29,7 @@ declare const compare: (v1: string, v2: string, operator: CompareOperator) => bo
  * @param v2 - Second version to compare
  * @returns Numeric value compatible with the [Array.sort(fn) interface](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Array/sort#Parameters).
  */
-declare const compareVersions: (v1: string, v2: string) => 0 | 1 | -1;
+declare const compareVersions: (v1: string, v2: string) => -1 | 0 | 1;
 
 /**
  * Match [npm semver](https://docs.npmjs.com/cli/v6/using-npm/semver) version range.
