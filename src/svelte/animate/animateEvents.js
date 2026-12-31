@@ -23,7 +23,7 @@ import { isMinimalWritableStore } from '#runtime/svelte/store/util';
  *    {#each someData as entry (entry.id)}
  *       <section animate:flipWithEvents />
  *    {/each}
-
+ *
  * @example <caption>With optional store</caption>
  * const isAnimating = writable(false);
  * const flipWithEvents = animateEvents(flip, isAnimating);

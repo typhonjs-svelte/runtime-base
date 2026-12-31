@@ -55,7 +55,7 @@ export function keyforward(node, keyTarget)
    activateListeners();
 
    return {
-      update: (newKeyStore) =>  // eslint-disable-line no-shadow
+      update: (newKeyStore) =>
       {
          keyTarget = newKeyStore;
 

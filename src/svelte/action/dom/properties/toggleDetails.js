@@ -18,7 +18,7 @@ import {
  *
  * @param {HTMLDetailsElement} details - The `details` element.
  *
- * @param {import('./types').DOMPropActionOptions.ToggleDetails} - Options.
+ * @param {import('./types').DOMPropActionOptions.ToggleDetails} options - Options.
  *
  * @returns {import('svelte/action').ActionReturn<import('./types').DOMPropActionOptions.ToggleDetails>} Lifecycle
  *          functions.

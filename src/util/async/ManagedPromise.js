@@ -12,7 +12,14 @@ export class ManagedPromise
    /** @type {boolean} */
    static #logging = false;
 
-   /** @type {{ isProcessing?: boolean, promise?: Promise, reject: Function, resolve: Function }} */
+   /**
+    * @type {({
+    *    isProcessing?: boolean,
+    *    promise?: Promise,
+    *    reject: (reason?: any) => void,
+    *    resolve: (value: any) => void
+    * })}
+    */
    #current;
 
    /**

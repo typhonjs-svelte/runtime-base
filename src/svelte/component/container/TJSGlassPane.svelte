@@ -56,7 +56,7 @@
 
    // Tracks last transition state.
    let oldTransition = void 0;
-   let oldTransitionOptions = void 0
+   let oldTransitionOptions = void 0;
 
    // Run this reactive block when the last transition state is not equal to the current state.
    $: if (oldTransition !== transition)
@@ -68,7 +68,7 @@
       inTransition = newTransition;
       outTransition = newTransition;
 
-      oldTransition = newTransition;
+      oldTransition = newTransition;   // eslint-disable-line no-useless-assignment
    }
 
    // Run this reactive block when the last transition options state is not equal to the current options state.
@@ -80,7 +80,7 @@
       inTransitionOptions = newOptions;
       outTransitionOptions = newOptions;
 
-      oldTransitionOptions = newOptions;
+      oldTransitionOptions = newOptions;  // eslint-disable-line no-useless-assignment
    }
 
    // Handle cases if inTransition is unset; assign noop default transition function.

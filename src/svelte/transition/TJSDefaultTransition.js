@@ -16,7 +16,7 @@ class TJSDefaultTransition
    static get default() { return this.#default; }
 
    /**
-    * @returns {{}} Default empty options.
+    * @returns {Record<string, string>} Default empty options.
     */
    static get options() { return this.#options; }
 }

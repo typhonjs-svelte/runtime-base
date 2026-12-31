@@ -55,7 +55,7 @@ export class TJSWebStorage
             defaultValue = deserialize(value);
          }
       }
-      catch (err) { /**/ }
+      catch { /**/ }
 
       const writable = storageStores?.writable ?? this.#storageStores.writable;
 
@@ -133,7 +133,7 @@ export class TJSWebStorage
          {
             value = this.#getDeserialize(key)(storageValue);
          }
-         catch (err)
+         catch
          {
             value = defaultValue;
          }
@@ -147,7 +147,7 @@ export class TJSWebStorage
             // If there is no existing storage value and defaultValue is defined the storage value needs to be set.
             this.#storageStores.storage.setItem(key, newValue);
          }
-         catch (err) { /* */ }
+         catch { /* */ }
       }
 
       return value;
@@ -214,7 +214,7 @@ export class TJSWebStorage
       {
          currentValue = !!this.#getDeserialize(key)(this.#storageStores.storage.getItem(key));
       }
-      catch (err) { /**/ }
+      catch { /**/ }
 
       const newValue = typeof currentValue === 'boolean' ? !currentValue : false;
 

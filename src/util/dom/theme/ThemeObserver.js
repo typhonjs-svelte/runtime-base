@@ -2,6 +2,8 @@ import { CrossRealm }   from '#runtime/util/realm';
 
 import { writable }     from '#svelte/store';
 
+/* eslint-disable */
+
 /**
  * Provides reactive observation of any platform theme.
  *

@@ -17,6 +17,9 @@
 
    $: if (wrapEl) { ignoreElements = new Set([wrapEl]); }
 
+   /**
+    * Handle focus event.
+    */
    function onFocus()
    {
       // Early out if not enabled.

@@ -13,6 +13,9 @@ import { localize }  from '#runtime/util/i18n';
  */
 export function popoverTooltip(node, { tooltip, ariaLabel = false })
 {
+   /**
+    * Sets the tooltip attributes.
+    */
    function setAttributes()
    {
       if (typeof tooltip === 'string')
