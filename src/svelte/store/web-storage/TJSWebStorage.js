@@ -1,12 +1,14 @@
 import { CrossRealm } from '#runtime/util/realm';
 
+/** @import { WebStorage } from './types'; */
+
 /**
  * Provides the base Storage API store manager. It is recommended to use {@link TJSLocalStorage} &
  * {@link TJSSessionStorage} for standard browser local and session storage use cases. TJSWebStorage exists
  * to provide additional customization options for custom Storage API compatible storage instances and custom
  * serialization configuration.
  *
- * @implements {import('./types').WebStorage}
+ * @implements {WebStorage}
  */
 export class TJSWebStorage
 {

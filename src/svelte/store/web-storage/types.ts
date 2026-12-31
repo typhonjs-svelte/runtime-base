@@ -1,6 +1,6 @@
-import type { Writable } from 'svelte/store';
+import type { Writable }      from 'svelte/store';
 
-import type { StorageStores } from '.';
+import type { StorageStores } from '@typhonjs-svelte/simple-web-storage/generator';
 
 /**
  * Provides the TRL web storage store API.
