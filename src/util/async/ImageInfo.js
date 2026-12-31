@@ -6,7 +6,7 @@ import {
 /**
  * Provides utility functions for retrieving data about images.
  */
-export class ImageData
+export class ImageInfo
 {
    /**
     * Loads given URLs into image elements returning those that resolved with width & height dimensions. This is useful
@@ -52,7 +52,7 @@ export class ImageData
          {
             if (warn)
             {
-               console.warn('ImageData.getDimensions warning: Failed to locate target URL.');
+               console.warn('ImageInfo.getDimensions warning: Failed to locate target URL.');
             }
 
             continue;

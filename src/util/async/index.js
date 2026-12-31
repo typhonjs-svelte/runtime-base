@@ -1,2 +1,2 @@
-export * from './ImageData.js';
+export * from './ImageInfo.js';
 export * from './ManagedPromise.js';
