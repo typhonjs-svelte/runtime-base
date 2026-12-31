@@ -11,7 +11,7 @@ import { inflateSync }  from '#runtime/data/compress';
  *
  * @param {import('#runtime/data/compress').InflateOptions} [opts.inflateOptions] - Inflate options.
  *
- * @returns {any} Inflated and unpacked data.
+ * @returns {unknown} Inflated and unpacked data.
  */
 export function inflateAndUnpack(data, { inflateOptions } = {})
 {

@@ -16,8 +16,8 @@ export class ManagedPromise
     * @type {({
     *    isProcessing?: boolean,
     *    promise?: Promise,
-    *    reject: (reason?: any) => void,
-    *    resolve: (value: any) => void
+    *    reject: (reason?: unknown) => void,
+    *    resolve: (value?: unknown) => void
     * })}
     */
    #current;
@@ -120,7 +120,7 @@ export class ManagedPromise
    /**
     * Gets the current Promise if any.
     *
-    * @returns {Promise<any>} Current Promise.
+    * @returns {Promise<unknown>} Current Promise.
     */
    get()
    {
@@ -130,7 +130,7 @@ export class ManagedPromise
    /**
     * Rejects the current Promise if applicable.
     *
-    * @param {*}  [result] - Result to reject.
+    * @param {unknown}  [result] - Result to reject.
     *
     * @returns {boolean} Was the promise rejected.
     */
@@ -185,7 +185,7 @@ export class ManagedPromise
    /**
     * Resolves the current Promise if applicable.
     *
-    * @param {*}  [result] - Result to resolve.
+    * @param {unknown}  [result] - Result to resolve.
     *
     * @returns {boolean} Was the promise resolved.
     */

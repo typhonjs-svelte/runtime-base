@@ -6,7 +6,9 @@ import { pack }            from '#runtime/data/format/msgpack';
  * Packs given data with MessagePack then deflates / compresses with Zlib then converts the Uint8Array to a Base64
  * string. The inverse function to inflate is `inflateAndUnpackB64`.
  *
- * @param {any}   data - Any data.
+ * @template {unknown} T
+ *
+ * @param {T}   data - Any data.
  *
  * @param {object}   [opts] - Optional parameters.
  *

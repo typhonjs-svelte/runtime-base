@@ -16,8 +16,8 @@ export class TJSWebStorage
    /**
     * @type {(Map<string, {
     *    store: import('svelte/store').Writable,
-    *    deserialize?: (value: string, ...rest: any[]) => any,
-    *    serialize?: (value: any, ...rest: any[]) => string
+    *    deserialize?: (value: string, ...rest: unknown[]) => unknown,
+    *    serialize?: (value: unknown, ...rest: unknown[]) => string
     * }>)}
     */
    #stores = new Map();
@@ -65,7 +65,7 @@ export class TJSWebStorage
    /**
     * @param {string}   key - Storage key.
     *
-    * @returns {(value: string, ...rest: any[]) => any} Deserialize function.
+    * @returns {(value: string, ...rest: unknown[]) => unknown} Deserialize function.
     */
    #getDeserialize(key)
    {
@@ -75,7 +75,7 @@ export class TJSWebStorage
    /**
     * @param {string}   key - Storage key.
     *
-    * @returns {(value: any, ...rest: any[]) => string} Serialize function.
+    * @returns {(value: unknown, ...rest: unknown[]) => string} Serialize function.
     */
    #getSerialize(key)
    {
@@ -117,9 +117,9 @@ export class TJSWebStorage
     *
     * @param {string}   key - Key to lookup in storage API.
     *
-    * @param {*}        [defaultValue] - A default value to return if key not present in session storage.
+    * @param {unknown}  [defaultValue] - A default value to return if key not present in session storage.
     *
-    * @returns {*} Value from session storage or if not defined any default value provided.
+    * @returns {unknown} Value from session storage or if not defined any default value provided.
     */
    getItem(key, defaultValue)
    {
@@ -187,7 +187,7 @@ export class TJSWebStorage
     *
     * @param {string}   key - Key to lookup in storage API.
     *
-    * @param {*}        value - A value to set for this key.
+    * @param {unknown}  value - A value to set for this key.
     */
    setItem(key, value)
    {

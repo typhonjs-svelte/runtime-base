@@ -12,7 +12,7 @@ import { unpack }       from '#runtime/data/format/msgpack';
  *
  * @param {import('#runtime/data/compress').InflateOptions} [opts.inflateOptions] - Inflate options.
  *
- * @returns {any} Inflated and unpacked data.
+ * @returns {unknown} Inflated and unpacked data.
  */
 export function inflateAndUnpackB64(data, { inflateOptions } = {})
 {

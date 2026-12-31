@@ -6,7 +6,9 @@ import { deflateSync }  from '#runtime/data/compress';
  * Packs given data with MessagePack then deflates / compresses with Zlib. The inverse function to inflate is
  * `inflateAndUnpack`.
  *
- * @param {any}   data - Any data.
+ * @template {unknown} T
+ *
+ * @param {T}   data - Any data.
  *
  * @param {object}   [opts] - Optional parameters.
  *

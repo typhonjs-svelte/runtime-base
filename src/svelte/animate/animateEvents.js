@@ -37,7 +37,7 @@ import { isMinimalWritableStore } from '#runtime/svelte/store/util';
  * @param {(
  *    node: Element,
  *    data: { from: DOMRect, to: DOMRect },
- *    ...rest: any
+ *    params?: object
  * ) => import('svelte/animate').AnimationConfig} fn - A Svelte animation function.
  *
  * @param {import('#runtime/svelte/store/util').MinimalWritable<boolean>} [store] - An optional boolean minimal
@@ -46,7 +46,7 @@ import { isMinimalWritableStore } from '#runtime/svelte/store/util';
  * @returns {(
  *    node: Element,
  *    data: { from: DOMRect, to: DOMRect },
- *    ...rest: any
+ *    params?: object
  * ) => import('svelte/animate').AnimationConfig} Wrapped animation function.
  */
 export function animateEvents(fn, store = void 0)
