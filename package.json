@@ -306,7 +306,7 @@
     "vitest": "^3.2.4"
   },
   "peerDependencies": {
-    "svelte": ">=4.x.x <6"
+    "svelte": ">=5.x.x <6"
   },
   "engines": {
     "node": ">=20"
