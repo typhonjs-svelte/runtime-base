@@ -18,7 +18,7 @@ const dtsPluginOptions = {
 };
 
 // For Svelte component DTS generation.
-const external = [/^svelte/, /@typhonjs-svelte\/runtime-base\/*/];
+const rollupExternal = [/^svelte/, /@typhonjs-svelte\/runtime-base\/*/];
 
 const resolveOptions = { browser: true };
 
@@ -1074,5 +1074,5 @@ for (const compFile of compFiles)
    fs.writeFileSync(compFile, fileData);
 }
 
-await generateDTS({ input: './_dist/svelte/component/container/index.js', rollupExternal: external });
-await generateDTS({ input: './_dist/svelte/component/dom/focus/index.js', rollupExternal: external });
+await generateDTS({ input: './_dist/svelte/component/container/index.js', rollupExternal });
+await generateDTS({ input: './_dist/svelte/component/dom/focus/index.js', rollupExternal });

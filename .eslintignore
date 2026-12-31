@@ -1,8 +1,0 @@
-.github/
-.dts/
-_dist/
-coverage/
-html/
-docs/
-src/**/*.ts
-src/**/*.svelte
